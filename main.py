@@ -1,21 +1,63 @@
+import logging
+import os
+import secrets
 from contextlib import asynccontextmanager
+from urllib.parse import urlencode
 
 from aocd.exceptions import AocdError, PuzzleLockedError
-from fastapi import FastAPI, HTTPException, Path, Query
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import aoc
 import pages
 
 
+log = logging.getLogger("uvicorn.error")
+
+# Owner-only pages (my raw puzzle input) sit behind a shared secret. Low stakes, so: a key in an
+# env var, accepted once via ?key=..., then remembered in a cookie. Everyone else gets a 404.
+DATA_KEY = os.getenv("DATA_KEY", "")
+KEY_COOKIE = "aoc_data_key"
+OWNER_ONLY_PREFIXES = ("/data",)
+
+
+def is_data_key(value: str | None) -> bool:
+    # fails closed when DATA_KEY isn't set; compare_digest avoids leaking the key through timing
+    return bool(DATA_KEY and value) and secrets.compare_digest(value.encode(), DATA_KEY.encode())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     aoc.check_session()
+    if DATA_KEY:
+        log.info("DATA_KEY set: /data is owner-only")
+    else:
+        log.warning("DATA_KEY not set: /data returns 404 for everyone")
     yield
 
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(pages.router)
+
+
+@app.middleware("http")
+async def owner_only(request: Request, call_next):
+    if not request.url.path.startswith(OWNER_ONLY_PREFIXES):
+        return await call_next(request)
+
+    if is_data_key(request.query_params.get("key")):
+        # remember the key in a cookie, then reload without it so it doesn't linger in the URL bar
+        rest = [(k, v) for k, v in request.query_params.multi_items() if k != "key"]
+        response = RedirectResponse(request.url.path + (f"?{urlencode(rest)}" if rest else ""), status_code=303)
+        response.set_cookie(KEY_COOKIE, DATA_KEY, max_age=60 * 60 * 24 * 60,
+                            httponly=True, secure=True, samesite="lax")
+        return response
+
+    if is_data_key(request.cookies.get(KEY_COOKIE)):
+        return await call_next(request)
+
+    # same response as a route that doesn't exist
+    return JSONResponse({"detail": "Not Found"}, status_code=404)
 
 
 @app.get("/", response_class=HTMLResponse)
