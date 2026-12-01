@@ -64,7 +64,7 @@ def layout(title: str, body: str, status: int = 200, stars: int = 0) -> HTMLResp
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title><style>{THEME_CSS}</style></head>
 <body><div class="card">
-<header><nav><a href="/">ADVENT OF CODE {aoc.YEAR}</a> · <a href="/about">ABOUT</a></nav>
+<header><nav><a href="/">ADVENT OF CODE {aoc.YEAR}: SOLUTIONS</a> · <a href="/about">ABOUT</a></nav>
 <h1>{escape(title)}{star_html}</h1></header>
 <main>{body}</main>
 </div></body></html>""")
