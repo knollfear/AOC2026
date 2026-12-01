@@ -30,6 +30,7 @@ THEME_CSS = """
           box-shadow: 0 10px 40px rgba(0,0,0,.35); overflow: hidden; }
   .card > header { background: var(--pine); color: var(--snow); padding: 1.2rem 1.8rem; }
   .card > header a { color: var(--gold); text-decoration: none; font-size: .9rem; letter-spacing: .05em; }
+  main a { color: var(--cane); }
   .card > header h1 { margin: .3rem 0 0; font-size: 1.9rem; }
   .stars { color: var(--gold); letter-spacing: .15em; }
   main { padding: 1.2rem 1.8rem 1.8rem; line-height: 1.55; }
@@ -63,9 +64,56 @@ def layout(title: str, body: str, status: int = 200, stars: int = 0) -> HTMLResp
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title><style>{THEME_CSS}</style></head>
 <body><div class="card">
-<header><a href="/">ADVENT OF CODE {aoc.YEAR}</a><h1>{escape(title)}{star_html}</h1></header>
+<header><nav><a href="/">ADVENT OF CODE {aoc.YEAR}</a> · <a href="/about">ABOUT</a></nav>
+<h1>{escape(title)}{star_html}</h1></header>
 <main>{body}</main>
 </div></body></html>""")
+
+
+# ---------------- About ----------------
+
+REPO_URL = "https://github.com/knollfear/AOC2026"
+SKILL_URL = f"{REPO_URL}/blob/main/AOC-coach.md"
+
+ABOUT_BODY = f"""
+<p class="lede">A just-for-fun Advent of Code {aoc.YEAR} project: solve the puzzles, then build
+something fun to show for each day.</p>
+
+<h2>Not a race</h2>
+<p>I'm not competing with anyone, and I'm not chasing solve times or leaderboards. I'm here
+for the puzzles and for the fun of building things around them.</p>
+
+<h2>Yes, I use AI</h2>
+<p>I build this with Claude Code. It handles the tedious parts I could do myself but would
+rather not spend my evenings on: parsing input, boilerplate, deployment, and getting the
+candy-cane stripes just right.</p>
+<p>The puzzle-solving is mine. I've set my AI up as a sparring partner, not a solver: it won't
+hand me the key insight or the answer. When I'm stuck and ask, it gives me one small nudge at
+a time, and if I pick a slow approach it lets me find that out myself.
+The exact instructions it follows are public:
+<a href="{SKILL_URL}">AOC-coach.md</a>.</p>
+
+<h2>Right tool, right now</h2>
+<p>AI is the best tool for this job today. If something better comes along next year, I'll use
+that instead, and I won't feel guilty about it either.</p>
+
+<h2>Hosting: stupidly simple</h2>
+<p>This site runs on <a href="https://railway.com?referralCode=KNOLLFEAR">Railway</a>. Getting it on the
+internet took a login, a new project and one deploy. Now every push to GitHub redeploys it on its own,
+and pointing my own domain at it was a couple of DNS records.</p>
+<p>If you want to try it, my referral code is <strong>KNOLLFEAR</strong>
+(<a href="https://railway.com?referralCode=KNOLLFEAR">railway.com?referralCode=KNOLLFEAR</a>).
+Full disclosure: I get 15% if you use it. I'd recommend Railway for personal projects either way.</p>
+
+<p class="fine">Source: <a href="{REPO_URL}">github.com/knollfear/AOC2026</a>.
+Advent of Code is made by Eric Wastl at <a href="https://adventofcode.com">adventofcode.com</a>;
+this site isn't affiliated with it.</p>
+"""
+
+
+@router.get("/about", response_class=HTMLResponse)
+def about_page():
+    return layout("About", ABOUT_BODY)
 
 
 # ---------------- Day 1: Dusty Shed ----------------
