@@ -1,0 +1,53 @@
+from contextlib import asynccontextmanager
+
+from aocd.exceptions import AocdError, PuzzleLockedError
+from fastapi import FastAPI, HTTPException, Path, Query
+
+import aoc
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    aoc.check_session()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/")
+async def root():
+    return {"message": "Hello World", "year": aoc.YEAR}
+
+
+# Plain `def` (not async) so FastAPI runs the blocking aocd download in a thread.
+@app.get("/data/{day}")
+def get_data(day: int = Path(ge=1, le=25), year: int = Query(default=aoc.YEAR)):
+    try:
+        d = aoc.get_day(day, year)
+    except PuzzleLockedError as e:
+        raise HTTPException(status_code=425, detail=str(e))
+    except AocdError as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+    return {
+        "year": d.year,
+        "day": d.day,
+        "input_line_count": len(d.input.splitlines()),
+        "input_lines": d.input.splitlines(),
+        "examples": [
+            {
+                "answer_a": ex.answer_a,
+                "answer_b": ex.answer_b,
+                "input_lines": ex.input.splitlines(),
+            }
+            for ex in d.examples
+        ],
+        "examples_error": d.examples_error,
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8000)
