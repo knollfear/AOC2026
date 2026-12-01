@@ -184,7 +184,7 @@ def day01_manifests(data: str) -> str:
 
 def day01_form(text: str = "") -> str:
     return f"""<h2>Check your own crate list</h2>
-<p>Paste a list of crate IDs, one per line. It starts with the example list from the puzzle.</p>
+<p>Paste a list of crate IDs, one per line.</p>
 <form method="post" action="/day/1">
   <textarea name="puzzle_input" placeholder="One crate ID per line">{escape(text)}</textarea>
   <p><button type="submit">Load the train</button></p>
@@ -197,7 +197,7 @@ def day01_page():
         mine = "<h2>My shed</h2>" + day01_manifests(aoc.get_day(1).input)
     except AocdError as e:
         mine = f"<div class='bad'>Couldn't load my crate list: {escape(str(e))}</div>"
-    return layout(DAY01_TITLE, DAY01_STORY + mine + day01_form(day01.sample_data.strip()), stars=2)
+    return layout(DAY01_TITLE, DAY01_STORY + mine + day01_form(), stars=2)
 
 
 @router.post("/day/1", response_class=HTMLResponse)
@@ -210,3 +210,111 @@ def day01_submit(puzzle_input: str = Form(default="")):
                       + day01_form(puzzle_input), status=400, stars=2)
     return layout(DAY01_TITLE, DAY01_STORY + "<h2>Your shed</h2>" + day01_manifests(data)
                   + day01_form(puzzle_input), stars=2)
+
+
+# ---------------- Workbench: /solve/{day} ----------------
+# Dev loop: paste the sample, run, tweak dayNN.py, run again (no restart), then try the real input.
+
+import importlib
+import io
+import time
+import traceback
+from contextlib import redirect_stdout
+
+from fastapi import Path as PathParam
+
+WORKBENCH_CSS = """<style>
+  .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.2rem; }
+  .result { font-family: ui-monospace, Menlo, monospace; font-size: 1.5rem; color: var(--pine); margin: .3rem 0; }
+  pre { background: #f6f1e6; border-radius: 8px; padding: .6rem; max-height: 22rem; overflow: auto; font-size: .85rem; }
+  pre.bad { background: #fdecec; color: #8a1820; }
+  .buttons button + button { margin-left: .6rem; background: var(--pine); }
+</style>"""
+
+
+def load_day_module(day: int):
+    """Import dayNN.py fresh on every run so edits show up without restarting the server."""
+    name = f"day{day:02d}"
+    try:
+        return importlib.reload(importlib.import_module(name))
+    except ModuleNotFoundError as e:
+        if e.name == name:
+            return None
+        raise
+
+
+def run_part(fn, text: str) -> dict:
+    out = io.StringIO()
+    start = time.perf_counter()
+    try:
+        with redirect_stdout(out):
+            result, error = fn(text), None
+    except NotImplementedError:
+        result, error = None, "not implemented yet"
+    except Exception:
+        result, error = None, traceback.format_exc()
+    return {"result": result, "error": error, "output": out.getvalue(),
+            "seconds": time.perf_counter() - start}
+
+
+def part_card(name: str, r: dict) -> str:
+    html = f"<div class='manifest'><h3>Part {name}</h3>"
+    if r["error"] == "not implemented yet":
+        html += "<p>Not implemented yet.</p>"
+    elif r["error"]:
+        html += f"<pre class='bad'>{escape(r['error'])}</pre>"
+    else:
+        html += f"<div class='result'>{escape(str(r['result']))}</div>"
+    html += f"<p>{r['seconds'] * 1000:,.1f} ms</p>"
+    if r["output"]:
+        html += f"<pre>{escape(r['output'])}</pre>"
+    return html + "</div>"
+
+
+def workbench_form(day: int, text: str) -> str:
+    return f"""<form method="post" action="/solve/{day}">
+  <textarea name="text" placeholder="Paste the sample input here">{escape(text)}</textarea>
+  <p class="buttons">
+    <button type="submit" name="source" value="pasted">Run on pasted text</button>
+    <button type="submit" name="source" value="real">Run on my real input</button>
+  </p>
+</form>"""
+
+
+@router.get("/solve/{day}", response_class=HTMLResponse)
+def workbench(day: int = PathParam(ge=1, le=25)):
+    return layout(f"Workbench: Day {day}", WORKBENCH_CSS + workbench_form(day, ""))
+
+
+@router.post("/solve/{day}", response_class=HTMLResponse)
+def workbench_run(day: int = PathParam(ge=1, le=25), text: str = Form(default=""),
+                  source: str = Form(default="pasted")):
+    title = f"Workbench: Day {day}"
+    try:
+        module = load_day_module(day)
+    except Exception:
+        return layout(title, WORKBENCH_CSS + f"<pre class='bad'>{escape(traceback.format_exc())}</pre>"
+                      + workbench_form(day, text))
+    if module is None:
+        return layout(title, WORKBENCH_CSS + f"<div class='bad'>No day{day:02d}.py yet. Create it with "
+                      "<code>part_a(data)</code> and <code>part_b(data)</code>.</div>" + workbench_form(day, text))
+
+    if source == "real":
+        try:
+            data, label = aoc.get_day(day).input, "my real input"
+        except AocdError as e:
+            return layout(title, WORKBENCH_CSS + f"<div class='bad'>Couldn't load real input: "
+                          f"{escape(str(e))}</div>" + workbench_form(day, text))
+    else:
+        if not text.strip():
+            return layout(title, WORKBENCH_CSS + "<div class='bad'><strong>Bad Input:</strong> nothing was pasted.</div>"
+                          + workbench_form(day, text), status=400)
+        data, label = text, "pasted text"
+
+    cards = "".join(
+        part_card(name, run_part(getattr(module, f"part_{name.lower()}"), data))
+        for name in ("A", "B") if hasattr(module, f"part_{name.lower()}")
+    )
+    lines = len(data.splitlines())
+    return layout(title, WORKBENCH_CSS + f"<h2>Ran on {label} ({lines:,} lines)</h2>"
+                  f"<div class='parts'>{cards}</div>" + workbench_form(day, text))

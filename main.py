@@ -18,7 +18,9 @@ log = logging.getLogger("uvicorn.error")
 # env var, accepted once via ?key=..., then remembered in a cookie. Everyone else gets a 404.
 DATA_KEY = os.getenv("DATA_KEY", "")
 KEY_COOKIE = "aoc_data_key"
-OWNER_ONLY_PREFIXES = ("/data",)
+OWNER_ONLY_PREFIXES = ("/data", "/solve")
+# Railway sets this; when it's missing we're on my laptop, where the server only listens on 127.0.0.1.
+ON_RAILWAY = bool(os.getenv("RAILWAY_ENVIRONMENT_ID"))
 
 
 def is_data_key(value: str | None) -> bool:
@@ -29,10 +31,12 @@ def is_data_key(value: str | None) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     aoc.check_session()
-    if DATA_KEY:
-        log.info("DATA_KEY set: /data is owner-only")
+    if not ON_RAILWAY:
+        log.info("Running locally: /data and /solve are open")
+    elif DATA_KEY:
+        log.info("DATA_KEY set: /data and /solve are owner-only")
     else:
-        log.warning("DATA_KEY not set: /data returns 404 for everyone")
+        log.warning("DATA_KEY not set: /data and /solve return 404 for everyone")
     yield
 
 
@@ -42,7 +46,7 @@ app.include_router(pages.router)
 
 @app.middleware("http")
 async def owner_only(request: Request, call_next):
-    if not request.url.path.startswith(OWNER_ONLY_PREFIXES):
+    if not ON_RAILWAY or not request.url.path.startswith(OWNER_ONLY_PREFIXES):
         return await call_next(request)
 
     if is_data_key(request.query_params.get("key")):
@@ -95,4 +99,4 @@ def get_data(day: int = Path(ge=1, le=25), year: int = Query(default=aoc.YEAR)):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
