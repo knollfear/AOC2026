@@ -115,7 +115,7 @@ def day01_manifests(data: str) -> str:
         )
         product = prod(num for num, _count in rows)
         return f"""<div class="manifest"><h3>{heading}</h3><p>{blurb}</p>
-<table><thead><tr><th>Item (best guess)</th><th>Crate ID</th><th>Crates</th></tr></thead>
+<table><thead><tr><th>Item</th><th>Crate ID</th><th>Crates</th></tr></thead>
 <tbody>{body}</tbody>
 <tfoot><tr><th colspan="2">Part {part}: IDs multiplied</th><th>{product}</th></tr></tfoot></table></div>"""
 
@@ -130,8 +130,7 @@ def day01_manifests(data: str) -> str:
                    "Grandpa Elf always had to walk all the way across the shed for these, "
                    "so they should be the three rarest IDs.",
                    RARE_ITEMS, day01.bottom3(data), "B")
-        + "</div><p class='fine'>The Elves never said which ID goes with which item, "
-          "so the names are matched up by rank.</p>"
+        + "</div>"
     )
 
 
