@@ -20,7 +20,7 @@ app.include_router(pages.router)
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    return pages.layout(f"Advent of Code {aoc.YEAR}", '<ul><li><a href="/day/1">Day 1</a></li></ul>')
+    return pages.layout(f"Advent of Code {aoc.YEAR}", '<h2>The train</h2><ul><li><a href="/day/1">Day 1: Dusty Shed</a> <span class="stars">★★</span></li></ul>')
 
 
 # Plain `def` (not async) so FastAPI runs the blocking aocd download in a thread.

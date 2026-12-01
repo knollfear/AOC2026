@@ -21,21 +21,65 @@ class BadInput(ValueError):
     pass
 
 
-def layout(title: str, body: str, status: int = 200) -> HTMLResponse:
+THEME_CSS = """
+  :root { --cane: #b3262e; --snow: #fbf6ee; --pine: #1f5132; --gold: #e8b923; --ink: #2b2b2b; }
+  /* candy-cane stripes only in the margins; everything readable sits on the card */
+  body { margin: 0; min-height: 100vh; font-family: Georgia, 'Iowan Old Style', serif; color: var(--ink);
+         background: repeating-linear-gradient(45deg, var(--cane) 0 22px, var(--snow) 22px 44px); }
+  .card { max-width: 50rem; margin: 2.5rem auto; background: #fffdf8; border-radius: 14px;
+          box-shadow: 0 10px 40px rgba(0,0,0,.35); overflow: hidden; }
+  .card > header { background: var(--pine); color: var(--snow); padding: 1.2rem 1.8rem; }
+  .card > header a { color: var(--gold); text-decoration: none; font-size: .9rem; letter-spacing: .05em; }
+  .card > header h1 { margin: .3rem 0 0; font-size: 1.9rem; }
+  .stars { color: var(--gold); letter-spacing: .15em; }
+  main { padding: 1.2rem 1.8rem 1.8rem; line-height: 1.55; }
+  h2 { color: var(--pine); border-bottom: 2px dashed var(--cane); padding-bottom: .2rem; margin-top: 1.8rem; }
+  .lede { font-style: italic; color: #555; }
+  .manifests { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.2rem; }
+  .manifest { border: 2px solid var(--pine); border-radius: 10px; padding: .2rem 1rem 1rem; background: #fff; }
+  .manifest h3 { margin: .8rem 0 .2rem; color: var(--cane); }
+  .manifest p { margin: 0 0 .6rem; font-size: .92rem; color: #555; }
+  table { border-collapse: collapse; width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: .95rem; }
+  th, td { padding: .35rem .6rem; text-align: right; border-bottom: 1px solid #e6dfd2; }
+  th:first-child, td:first-child { text-align: left; font-family: Georgia, serif; }
+  thead th { background: var(--pine); color: var(--snow); font-weight: normal; }
+  tbody tr:nth-child(even) { background: #faf5ea; }
+  tfoot th { color: var(--cane); border-top: 2px solid var(--pine); border-bottom: none; }
+  .stat { font-size: .95rem; }
+  .bad { border: 3px solid var(--cane); background: #fdecec; color: #8a1820; padding: .8rem 1rem;
+         border-radius: 8px; margin: 1rem 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 14rem; font-family: ui-monospace, Menlo, monospace;
+             border: 2px solid var(--pine); border-radius: 8px; padding: .5rem; }
+  button { background: var(--cane); color: var(--snow); border: none; border-radius: 8px; padding: .55rem 1.4rem;
+           font-size: 1rem; cursor: pointer; }
+  button:hover { background: #8f1d24; }
+  .fine { font-size: .8rem; color: #777; }
+"""
+
+
+def layout(title: str, body: str, status: int = 200, stars: int = 0) -> HTMLResponse:
+    star_html = f" <span class='stars'>{'★' * stars}</span>" if stars else ""
     return HTMLResponse(status_code=status, content=f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>{escape(title)}</title>
-<style>
-  body {{ font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }}
-  table {{ border-collapse: collapse; margin: .5rem 0 1.5rem; }}
-  th, td {{ border: 1px solid #999; padding: .3rem .8rem; text-align: right; }}
-  th {{ background: #eee; }}
-  .bad {{ border: 2px solid #c00; background: #fee; color: #900; padding: .8rem; margin: 1rem 0; }}
-  textarea {{ width: 100%; height: 14rem; font-family: monospace; }}
-</style></head>
-<body><p><a href="/">AoC 2026</a></p><h1>{escape(title)}</h1>{body}</body></html>""")
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)}</title><style>{THEME_CSS}</style></head>
+<body><div class="card">
+<header><a href="/">ADVENT OF CODE {aoc.YEAR}</a><h1>{escape(title)}{star_html}</h1></header>
+<main>{body}</main>
+</div></body></html>""")
 
 
-# ---------------- Day 1 ----------------
+# ---------------- Day 1: Dusty Shed ----------------
+
+DAY01_TITLE = "Day 1: Dusty Shed"
+DAY01_STORY = """<p class="lede">The planes are grounded, so the Elves have dusted off an old Christmas train.
+Before it can leave, six kinds of parts have to be found and loaded, but the shed's inventory records are gone.
+All anyone has is a list of crate IDs, and nobody remembers which ID means what.</p>"""
+
+# The Elves remember there were lots of these...
+COMMON_ITEMS = ["Contraptions", "Gizmos", "Apparatuses"]
+# ...and that there were hardly any of these.
+RARE_ITEMS = ["Thingamabobs", "Thingamajigs", "Screws"]
+
 
 def validate_day01(text: str) -> str:
     """Strict: one non-negative whole number per line, nothing else. Raises BadInput."""
@@ -60,39 +104,53 @@ def validate_day01(text: str) -> str:
     return text
 
 
-def day01_tables(data: str) -> str:
+def day01_manifests(data: str) -> str:
     nums = day01.parse(data)
     distinct = day01.counts(data)
 
-    def table(heading: str, rows: list[tuple[int, int]]) -> str:
+    def manifest(heading: str, blurb: str, items: list[str], rows: list[tuple[int, int]], part: str) -> str:
         body = "".join(
-            f"<tr><td>#{rank}</td><td>{num}</td><td>{count}</td></tr>"
-            for rank, (num, count) in enumerate(rows, start=1)
+            f"<tr><td>{item}</td><td>{num}</td><td>{count}</td></tr>"
+            for item, (num, count) in zip(items, rows)
         )
         product = prod(num for num, _count in rows)
-        return (f"<h3>{heading}</h3><table><tr><th>Rank</th><th>Number</th><th>Times seen</th></tr>"
-                f"{body}<tr><th colspan='2'>Solution (product)</th><th>{product}</th></tr></table>")
+        return f"""<div class="manifest"><h3>{heading}</h3><p>{blurb}</p>
+<table><thead><tr><th>Item (best guess)</th><th>Crate ID</th><th>Crates</th></tr></thead>
+<tbody>{body}</tbody>
+<tfoot><tr><th colspan="2">Part {part}: IDs multiplied</th><th>{product}</th></tr></tfoot></table></div>"""
 
-    return (f"<p>{len(nums):,} numbers, {len(distinct):,} distinct.</p>"
-            + table("Part A: 3 most common", day01.top3(data))
-            + table("Part B: 3 least common", day01.bottom3(data)))
+    return (
+        f"<p class='stat'><strong>{len(nums):,}</strong> crates on the list, "
+        f"<strong>{len(distinct):,}</strong> different IDs.</p>"
+        "<div class='manifests'>"
+        + manifest("Piled to the rafters",
+                   "The shed used to be full of these, so they should be the three most common IDs.",
+                   COMMON_ITEMS, day01.top3(data), "A")
+        + manifest("Across the shed",
+                   "Grandpa Elf always had to walk all the way across the shed for these, "
+                   "so they should be the three rarest IDs.",
+                   RARE_ITEMS, day01.bottom3(data), "B")
+        + "</div><p class='fine'>The Elves never said which ID goes with which item, "
+          "so the names are matched up by rank.</p>"
+    )
 
 
 def day01_form(text: str = "") -> str:
-    return f"""<h2>Try your own input</h2>
+    return f"""<h2>Check your own crate list</h2>
+<p>Paste a list of crate IDs, one per line. It starts with the example list from the puzzle.</p>
 <form method="post" action="/day/1">
-  <textarea name="puzzle_input" placeholder="One number per line">{escape(text)}</textarea>
-  <p><button type="submit">Run</button></p>
+  <textarea name="puzzle_input" placeholder="One crate ID per line">{escape(text)}</textarea>
+  <p><button type="submit">Load the train</button></p>
 </form>"""
 
 
 @router.get("/day/1", response_class=HTMLResponse)
 def day01_page():
     try:
-        mine = "<h2>My input</h2>" + day01_tables(aoc.get_day(1).input)
+        mine = "<h2>My shed</h2>" + day01_manifests(aoc.get_day(1).input)
     except AocdError as e:
-        mine = f"<div class='bad'>Couldn't load my input: {escape(str(e))}</div>"
-    return layout("Day 1", mine + day01_form(day01.sample_data.strip()))
+        mine = f"<div class='bad'>Couldn't load my crate list: {escape(str(e))}</div>"
+    return layout(DAY01_TITLE, DAY01_STORY + mine + day01_form(day01.sample_data.strip()), stars=2)
 
 
 @router.post("/day/1", response_class=HTMLResponse)
@@ -100,6 +158,8 @@ def day01_submit(puzzle_input: str = Form(default="")):
     try:
         data = validate_day01(puzzle_input)
     except BadInput as e:
-        return layout("Day 1", f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
-                      + day01_form(puzzle_input), status=400)
-    return layout("Day 1", "<h2>Your input</h2>" + day01_tables(data) + day01_form(puzzle_input))
+        return layout(DAY01_TITLE,
+                      f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
+                      + day01_form(puzzle_input), status=400, stars=2)
+    return layout(DAY01_TITLE, DAY01_STORY + "<h2>Your shed</h2>" + day01_manifests(data)
+                  + day01_form(puzzle_input), stars=2)
