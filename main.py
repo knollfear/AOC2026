@@ -2,8 +2,10 @@ from contextlib import asynccontextmanager
 
 from aocd.exceptions import AocdError, PuzzleLockedError
 from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.responses import HTMLResponse
 
 import aoc
+import pages
 
 
 @asynccontextmanager
@@ -13,11 +15,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(pages.router)
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 async def root():
-    return {"message": "Hello World", "year": aoc.YEAR}
+    return pages.layout(f"Advent of Code {aoc.YEAR}", '<ul><li><a href="/day/1">Day 1</a></li></ul>')
 
 
 # Plain `def` (not async) so FastAPI runs the blocking aocd download in a thread.

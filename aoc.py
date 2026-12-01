@@ -72,3 +72,24 @@ def get_day(day: int, year: int = YEAR) -> DayData:
     log.info("Loaded %d/%02d: %d input lines, %d example(s)",
              year, day, len(data.splitlines()), len(examples))
     return result
+
+
+def run(day: int, part_a, part_b=None, year: int = YEAR) -> None:
+    """Run each part against the examples (showing expected vs. got), then the real input."""
+    d = get_day(day, year)
+    if d.examples_error:
+        print(f"(example parsing failed: {d.examples_error})")
+    for name, fn, expected_attr in (("a", part_a, "answer_a"), ("b", part_b, "answer_b")):
+        if fn is None:
+            continue
+        try:
+            for i, ex in enumerate(d.examples):
+                expected = getattr(ex, expected_attr)
+                if expected is None:
+                    continue
+                got = fn(ex.input)
+                mark = "ok" if str(got) == str(expected) else "MISMATCH"
+                print(f"part {name} example {i}: got {got}, expected {expected}  [{mark}]")
+            print(f"part {name} real input: {fn(d.input)}")
+        except NotImplementedError:
+            print(f"part {name}: not implemented yet")
