@@ -326,9 +326,12 @@ import json
 
 import day02
 
-DAY02_TITLE = "Day 2: Fulminating Farmlands"
-DAY02_STORY = """<p class="lede">The track is painted in a repeating pattern of red, orange, yellow, green, blue
-and violet. Start on red, and for each instruction move forward to the next square of that color.</p>"""
+DAY02_TITLE = "Day 2: Fulminating Farmland"
+DAY02_STORY = """<p class="lede">The train's first stop is a farm that harvests thunder from passing storms,
+which explains why the crates being loaded keep rumbling. Out in the fields, the Elves are tinkering with a farm robot
+that waters, fertilizes and weeds as it follows a long row of waypoints painted in a repeating rainbow:
+red, orange, yellow, green, blue, violet. The robot starts on red, and each color in its program sends it to the next
+waypoint of that color.</p>"""
 
 COLOR_NAME = {"R": "Red", "O": "Orange", "Y": "Yellow", "G": "Green", "B": "Blue", "V": "Violet"}
 COLOR_HEX = {"R": "#d62828", "O": "#f77f00", "Y": "#f2c500", "G": "#2a9d4b", "B": "#1d6fd6", "V": "#7b3fbf"}
@@ -384,14 +387,15 @@ def day02_formulas(instructions: list[str]) -> str:
 
     check_b = "✓ matches the walk" if 6 * n - shortfall == total_b else f"✗ walk says {total_b}"
     return f"""<div class="manifests">
-<div class="manifest"><h3>Part A: follow the instructions</h3>
-<p>Every move that steps backwards or lands on the same color wraps around the whole track.
+<div class="manifest"><h3>Part A: run the program</h3>
+<p>Every move that steps backwards or lands on the same color wraps around a whole rainbow.
 Everything else cancels out, leaving the last color's number plus 6 for every wrap.</p>
 <div class="formula">last ({last} = {last_num}) + 6 × wraps ({wraps:,})<br>= <b>{total_a:,}</b></div>
-<p>{n:,} instructions.</p></div>
-<div class="manifest"><h3>Part B: farthest possible trip</h3>
-<p>Group the colors in R V B G Y O order: repeats are full laps of 6, and each change of group falls a little short.
-The total shortfall is how far back around the track the last group ({end}) sits from red.</p>
+<p>{n:,} instructions in the program.</p></div>
+<div class="manifest"><h3>Part B: the Elves\' trick</h3>
+<p>With broken keys, the Elves can only rearrange the program, always picking the farthest move.
+That groups the colors in R V B G Y O order: repeats are full laps of 6, and each change of group falls a little short.
+The total shortfall is how far back around the rainbow the last group ({end}) sits from red.</p>
 <div class="formula">6 × n ({n:,}) − shortfall ({shortfall})<br>= <b>{6 * n - shortfall:,}</b></div>
 <p>{counts}<br><span class="fine">{check_b}</span></p></div>
 </div>"""
@@ -404,7 +408,7 @@ def day02_stepper(instructions: list[str]) -> str:
         "landed": "".join(m[0] for m in moves),
         "step": [m[1] for m in moves], "total": [m[2] for m in moves], "wraps": [m[3] for m in moves],
     })
-    return f"""<h2>Step through it</h2>
+    return f"""<h2>Follow the robot</h2>
 <div class="stepper">
   <div class="ring" id="ring"><div class="hub"><div>total<strong id="hub-total">0</strong></div></div></div>
   <div>
@@ -469,11 +473,11 @@ def day02_stepper(instructions: list[str]) -> str:
 
 
 def day02_form(text: str = "") -> str:
-    return f"""<h2>Try your own instructions</h2>
-<p>Submit your instructions (a string of R, O, Y, G, B and V) to see a walkthrough, one move at a time.</p>
+    return f"""<h2>Try your own program</h2>
+<p>Submit a robot program (a string of R, O, Y, G, B and V) to see a walkthrough, one waypoint at a time.</p>
 <form method="post" action="/day/2">
   <textarea name="puzzle_input" placeholder="e.g. ROYGBV">{escape(text)}</textarea>
-  <p><button type="submit">Walk the track</button></p>
+  <p><button type="submit">Start the robot</button></p>
 </form>"""
 
 
@@ -493,5 +497,5 @@ def day02_submit(puzzle_input: str = Form(default="")):
     except BadInput as e:
         return layout(DAY02_TITLE, DAY02_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
                       + day02_form(puzzle_input), status=400, stars=2)
-    return layout(DAY02_TITLE, DAY02_CSS + DAY02_STORY + "<h2>Your instructions</h2>"
+    return layout(DAY02_TITLE, DAY02_CSS + DAY02_STORY + "<h2>Your program</h2>"
                   + day02_formulas(instructions) + day02_stepper(instructions) + day02_form(puzzle_input), stars=2)
