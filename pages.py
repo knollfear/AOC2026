@@ -326,7 +326,7 @@ import json
 
 import day02
 
-DAY02_TITLE = "Day 2"
+DAY02_TITLE = "Day 2: Fulminating Farmlands"
 DAY02_STORY = """<p class="lede">The track is painted in a repeating pattern of red, orange, yellow, green, blue
 and violet. Start on red, and for each instruction move forward to the next square of that color.</p>"""
 
