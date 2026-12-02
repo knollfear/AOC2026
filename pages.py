@@ -318,3 +318,180 @@ def workbench_run(day: int = PathParam(ge=1, le=25), text: str = Form(default=""
     lines = len(data.splitlines())
     return layout(title, WORKBENCH_CSS + f"<h2>Ran on {label} ({lines:,} lines)</h2>"
                   f"<div class='parts'>{cards}</div>" + workbench_form(day, text))
+
+
+# ---------------- Day 2: the color track ----------------
+
+import json
+
+import day02
+
+DAY02_TITLE = "Day 2"
+DAY02_STORY = """<p class="lede">The track is painted in a repeating pattern of red, orange, yellow, green, blue
+and violet. Start on red, and for each instruction move forward to the next square of that color.</p>"""
+
+COLOR_NAME = {"R": "Red", "O": "Orange", "Y": "Yellow", "G": "Green", "B": "Blue", "V": "Violet"}
+COLOR_HEX = {"R": "#d62828", "O": "#f77f00", "Y": "#f2c500", "G": "#2a9d4b", "B": "#1d6fd6", "V": "#7b3fbf"}
+
+DAY02_CSS = """<style>
+  .formula { font-family: ui-monospace, Menlo, monospace; font-size: 1.15rem; background: #f6f1e6;
+             border-radius: 8px; padding: .7rem 1rem; margin: .6rem 0; }
+  .formula b { color: var(--cane); }
+  .stepper { display: grid; grid-template-columns: 15rem 1fr; gap: 1.4rem; align-items: center; }
+  .ring { position: relative; width: 15rem; height: 15rem; }
+  .ring .sq { position: absolute; width: 3.2rem; height: 3.2rem; border-radius: 50%; display: grid;
+              place-items: center; color: #fff; font-weight: bold; font-family: ui-monospace, Menlo, monospace;
+              opacity: .35; transition: opacity .15s, transform .15s; }
+  .ring .sq.on { opacity: 1; transform: scale(1.25); box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--ink); }
+  .ring .hub { position: absolute; inset: 4.6rem; border-radius: 50%; background: #f6f1e6; display: grid;
+               place-items: center; text-align: center; font-size: .8rem; line-height: 1.2; }
+  .ring .hub strong { display: block; font-size: 1.5rem; font-family: ui-monospace, Menlo, monospace; }
+  .readout td, .readout th { text-align: left; font-family: ui-monospace, Menlo, monospace; }
+  .strip { font-family: ui-monospace, Menlo, monospace; font-size: 1.1rem; letter-spacing: .12em;
+           overflow: hidden; white-space: nowrap; margin: .6rem 0; }
+  .strip span.done { opacity: .45; } .strip span.now { outline: 2px solid var(--ink); border-radius: 3px; }
+  .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+  .controls input[type=range] { flex: 1; min-width: 12rem; }
+  .controls button { padding: .35rem .8rem; }
+</style>"""
+
+
+def validate_day02(text: str) -> list[str]:
+    """Strict: only the letters R O Y G B V (any case) plus whitespace. Raises BadInput."""
+    if len(text) > MAX_CHARS:
+        raise BadInput(f"input is {len(text):,} characters; the limit is {MAX_CHARS:,}.")
+    if not text.strip():
+        raise BadInput("nothing was pasted.")
+    for i, c in enumerate(text, start=1):
+        if not c.isspace() and c.upper() not in day02.COLORS:
+            raise BadInput(f"character {i} is {c!r}. Only the letters R, O, Y, G, B and V are allowed "
+                           "(upper or lower case, spaces and line breaks are ignored).")
+    return day02.parse(text)
+
+
+def day02_formulas(instructions: list[str]) -> str:
+    n = len(instructions)
+    moves = day02.walk(instructions)
+    last, _step, total_a, wraps = moves[-1]
+    last_num = day02.COLORS.index(last)
+
+    arranged = sorted(instructions, key=day02.PART_B_ORDER.index)
+    total_b = day02.walk(arranged)[-1][2]
+    present = [c for c in day02.PART_B_ORDER if c in instructions]
+    end = present[-1]
+    shortfall = (len(day02.COLORS) - day02.COLORS.index(end)) % len(day02.COLORS)
+    counts = " ".join(f"{c}×{instructions.count(c)}" for c in day02.PART_B_ORDER)
+
+    check_b = "✓ matches the walk" if 6 * n - shortfall == total_b else f"✗ walk says {total_b}"
+    return f"""<div class="manifests">
+<div class="manifest"><h3>Part A: follow the instructions</h3>
+<p>Every move that steps backwards or lands on the same color wraps around the whole track.
+Everything else cancels out, leaving the last color's number plus 6 for every wrap.</p>
+<div class="formula">last ({last} = {last_num}) + 6 × wraps ({wraps:,})<br>= <b>{total_a:,}</b></div>
+<p>{n:,} instructions.</p></div>
+<div class="manifest"><h3>Part B: farthest possible trip</h3>
+<p>Group the colors in R V B G Y O order: repeats are full laps of 6, and each change of group falls a little short.
+The total shortfall is how far back around the track the last group ({end}) sits from red.</p>
+<div class="formula">6 × n ({n:,}) − shortfall ({shortfall})<br>= <b>{6 * n - shortfall:,}</b></div>
+<p>{counts}<br><span class="fine">{check_b}</span></p></div>
+</div>"""
+
+
+def day02_stepper(instructions: list[str]) -> str:
+    moves = day02.walk(instructions)
+    data = json.dumps({
+        "colors": day02.COLORS, "hex": COLOR_HEX, "name": COLOR_NAME,
+        "landed": "".join(m[0] for m in moves),
+        "step": [m[1] for m in moves], "total": [m[2] for m in moves], "wraps": [m[3] for m in moves],
+    })
+    return f"""<h2>Step through it</h2>
+<div class="stepper">
+  <div class="ring" id="ring"><div class="hub"><div>total<strong id="hub-total">0</strong></div></div></div>
+  <div>
+    <table class="readout"><tbody>
+      <tr><th>Instruction</th><td id="r-index"></td></tr>
+      <tr><th>Move</th><td id="r-move"></td></tr>
+      <tr><th>Running total</th><td id="r-total"></td></tr>
+      <tr><th>Wraps so far</th><td id="r-wraps"></td></tr>
+    </tbody></table>
+  </div>
+</div>
+<div class="strip" id="strip"></div>
+<div class="controls">
+  <button type="button" id="b-start">⏮</button><button type="button" id="b-prev">◀</button>
+  <button type="button" id="b-play">▶ Play</button><button type="button" id="b-next">▶</button>
+  <button type="button" id="b-end">⏭</button>
+  <input type="range" id="slider" min="0" max="{len(moves)}" value="0">
+</div>
+<script>
+(() => {{
+  const D = {data};
+  const n = D.landed.length, $ = id => document.getElementById(id);
+  const ring = $("ring"), squares = {{}};
+  [...D.colors].forEach((c, i) => {{
+    const el = document.createElement("div"), a = (i / 6) * 2 * Math.PI - Math.PI / 2;
+    el.className = "sq"; el.textContent = c; el.style.background = D.hex[c];
+    el.style.left = `calc(50% + ${{Math.cos(a) * 5.6}}rem - 1.6rem)`;
+    el.style.top = `calc(50% + ${{Math.sin(a) * 5.6}}rem - 1.6rem)`;
+    ring.appendChild(el); squares[c] = el;
+  }});
+  let i = 0, timer = null;
+  function show(k) {{
+    i = Math.max(0, Math.min(n, k)); $("slider").value = i;
+    const here = i === 0 ? "R" : D.landed[i - 1], from = i <= 1 ? "R" : D.landed[i - 2];
+    Object.entries(squares).forEach(([c, el]) => el.classList.toggle("on", c === here));
+    const total = i === 0 ? 0 : D.total[i - 1], wraps = i === 0 ? 0 : D.wraps[i - 1];
+    $("hub-total").textContent = total.toLocaleString(); $("hub-total").style.color = D.hex[here];
+    $("r-index").textContent = i === 0 ? `start (0 of ${{n.toLocaleString()}})` : `${{i.toLocaleString()}} of ${{n.toLocaleString()}}: ${{D.name[here]}}`;
+    $("r-move").textContent = i === 0 ? "start on Red" : `${{D.name[from]}} → ${{D.name[here]}}: ${{D.step[i - 1]}} square${{D.step[i - 1] === 1 ? "" : "s"}}${{D.step[i - 1] === 6 || D.colors.indexOf(here) <= D.colors.indexOf(from) ? " (wrap)" : ""}}`;
+    $("r-total").textContent = total.toLocaleString();
+    $("r-wraps").textContent = wraps.toLocaleString();
+    const lo = Math.max(0, i - 20), hi = Math.min(n, i + 20);
+    $("strip").innerHTML = (lo > 0 ? "… " : "") + [...D.landed.slice(lo, hi)].map((c, k) =>
+      `<span class="${{lo + k + 1 < i ? "done" : lo + k + 1 === i ? "now" : ""}}" style="color:${{D.hex[c]}}">${{c}}</span>`
+    ).join("") + (hi < n ? " …" : "");
+  }}
+  function stop() {{ clearInterval(timer); timer = null; $("b-play").textContent = "▶ Play"; }}
+  $("b-start").onclick = () => {{ stop(); show(0); }};
+  $("b-prev").onclick = () => {{ stop(); show(i - 1); }};
+  $("b-next").onclick = () => {{ stop(); show(i + 1); }};
+  $("b-end").onclick = () => {{ stop(); show(n); }};
+  $("slider").oninput = e => {{ stop(); show(+e.target.value); }};
+  $("b-play").onclick = () => {{
+    if (timer) return stop();
+    if (i >= n) show(0);
+    $("b-play").textContent = "⏸ Pause";
+    timer = setInterval(() => i >= n ? stop() : show(i + 1), Math.max(30, 4000 / n));
+  }};
+  show(0);
+}})();
+</script>"""
+
+
+def day02_form(text: str = "") -> str:
+    return f"""<h2>Try your own instructions</h2>
+<p>Submit your instructions (a string of R, O, Y, G, B and V) to see a walkthrough, one move at a time.</p>
+<form method="post" action="/day/2">
+  <textarea name="puzzle_input" placeholder="e.g. ROYGBV">{escape(text)}</textarea>
+  <p><button type="submit">Walk the track</button></p>
+</form>"""
+
+
+@router.get("/day/2", response_class=HTMLResponse)
+def day02_page():
+    try:
+        mine = "<h2>My input</h2>" + day02_formulas(day02.parse(aoc.get_day(2).input))
+    except AocdError as e:
+        mine = f"<div class='bad'>Couldn't load my input: {escape(str(e))}</div>"
+    return layout(DAY02_TITLE, DAY02_CSS + DAY02_STORY + mine + day02_form(), stars=2)
+
+
+@router.post("/day/2", response_class=HTMLResponse)
+def day02_submit(puzzle_input: str = Form(default="")):
+    try:
+        instructions = validate_day02(puzzle_input)
+    except BadInput as e:
+        return layout(DAY02_TITLE, DAY02_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
+                      + day02_form(puzzle_input), status=400, stars=2)
+    return layout(DAY02_TITLE, DAY02_CSS + DAY02_STORY + "<h2>Your instructions</h2>"
+                  + day02_formulas(instructions) + day02_stepper(instructions) + day02_form(puzzle_input), stars=2)
