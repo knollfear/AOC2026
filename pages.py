@@ -499,3 +499,157 @@ def day02_submit(puzzle_input: str = Form(default="")):
                       + day02_form(puzzle_input), status=400, stars=2)
     return layout(DAY02_TITLE, DAY02_CSS + DAY02_STORY + "<h2>Your program</h2>"
                   + day02_formulas(instructions) + day02_stepper(instructions) + day02_form(puzzle_input), stars=2)
+
+
+# ---------------- Day 3: Foggy Forest ----------------
+
+import day03
+
+DAY03_TITLE = "Day 3: Foggy Forest"
+DAY03_STORY = """<p class="lede">The train stops in a large, misty forest, where the Elves have come for petrichor.
+The best petrichor comes from natural forests, but nobody remembers whether this stretch was planted.
+Planted forests follow afforestation protocols that space the trees evenly, and those patterns can linger:
+four trees standing exactly at the corners of a grid-aligned square.</p>"""
+
+DAY03_CSS = """<style>
+  .forest-wrap { overflow-x: auto; background: #f6f1e6; border-radius: 8px; padding: .6rem; text-align: center; }
+  .forest-wrap canvas { image-rendering: pixelated; }
+  .size-readout { font-family: ui-monospace, Menlo, monospace; font-size: 1.05rem; margin: .6rem 0 .2rem; }
+  .size-readout b { color: var(--cane); }
+  .legend { display: flex; gap: 1.2rem; font-size: .85rem; color: #555; margin: .3rem 0 .6rem; }
+  .legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: -.1rem;
+              margin-right: .3rem; }
+  .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+  .controls input[type=range] { flex: 1; min-width: 12rem; }
+  .controls button { padding: .35rem .8rem; }
+</style>"""
+
+# a demo map for the page before anyone pastes their own: the 5-square example from the puzzle
+DAY03_DEMO = day03.EXAMPLES[8][0]
+
+
+def validate_day03(text: str) -> list[str]:
+    """Strict: a rectangular map of '#' and '.' only. Raises BadInput."""
+    if len(text) > MAX_CHARS:
+        raise BadInput(f"input is {len(text):,} characters; the limit is {MAX_CHARS:,}.")
+    grid = day03.parse(text)
+    if not grid:
+        raise BadInput("nothing was pasted.")
+    if len(grid) > MAX_LINES:
+        raise BadInput(f"input has {len(grid):,} lines; the limit is {MAX_LINES:,}.")
+    width = len(grid[0])
+    for r, row in enumerate(grid, start=1):
+        bad = next((c for c in row if c not in "#."), None)
+        if bad is not None:
+            raise BadInput(f"line {r} contains {bad!r}. Only '#' (tree) and '.' (ground) are allowed.")
+        if len(row) != width:
+            raise BadInput(f"line {r} is {len(row)} characters wide, but line 1 is {width}. "
+                           "Every line of the map must be the same width.")
+    return grid
+
+
+def day03_summary(squares: dict[int, list[tuple[int, int]]]) -> str:
+    if not squares:
+        return "<p class='stat'>No squares at all. This forest looks natural.</p>"
+    body = "".join(f"<tr><td>{side}</td><td>{side + 1}×{side + 1}</td><td>{len(squares[side]):,}</td></tr>"
+                   for side in sorted(squares))
+    total = sum(len(corners) for corners in squares.values())
+    return f"""<table><thead><tr><th>Side</th><th>Patch</th><th>Squares</th></tr></thead>
+<tbody>{body}</tbody>
+<tfoot><tr><th colspan="2">Part A: squares</th><th>{total:,}</th></tr></tfoot></table>
+<p class="fine">Side is the distance between corner trees, so a side-1 square is a 2×2 patch.</p>"""
+
+
+def day03_viewer(grid: list[str], squares: dict[int, list[tuple[int, int]]],
+                 heading: str = "Squares by size") -> str:
+    if not squares:
+        return ""
+    data = json.dumps({"rows": grid, "squares": {side: corners for side, corners in sorted(squares.items())}})
+    return f"""<h2>{escape(heading)}</h2>
+<p>Pick a size. Every tree that is a corner of a square of that size lights up.</p>
+<div class="size-readout" id="f-readout"></div>
+<div class="legend"><span><i style="background:#c9d6c4"></i>ground</span>
+  <span><i style="background:#1f5132"></i>tree</span><span><i style="background:#b3262e"></i>corner of a square this size</span>
+  <span><i style="background:#fff;outline:1px solid #ccc"></i>side of a square</span></div>
+<div class="forest-wrap" id="f-wrap"><canvas id="f-canvas"></canvas></div>
+<div class="controls">
+  <button type="button" id="f-prev">◀</button>
+  <input type="range" id="f-slider" min="0" value="0">
+  <button type="button" id="f-next">▶</button>
+</div>
+<script>
+(() => {{
+  const D = {data};
+  const $ = id => document.getElementById(id);
+  const H = D.rows.length, W = D.rows[0].length;
+  const sizes = Object.keys(D.squares).map(Number).sort((a, b) => a - b);
+  const canvas = $("f-canvas"), ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const cell = Math.max(2, Math.min(28, Math.floor(($("f-wrap").clientWidth - 16) / W)));
+  const gap = cell >= 8 ? 1 : 0;
+  canvas.width = W * cell * dpr; canvas.height = H * cell * dpr;
+  canvas.style.width = `${{W * cell}}px`; canvas.style.height = `${{H * cell}}px`;
+  ctx.scale(dpr, dpr);
+  $("f-slider").max = sizes.length - 1;
+
+  let k = 0;
+  function show(next) {{
+    k = Math.max(0, Math.min(sizes.length - 1, next)); $("f-slider").value = k;
+    const side = sizes[k], corners = D.squares[side], lit = new Set(), edge = new Set();
+    for (const [r, c] of corners) {{
+      for (const [dr, dc] of [[0, 0], [0, side], [side, 0], [side, side]]) lit.add((r + dr) * W + c + dc);
+      for (let i = 1; i < side; i++) {{
+        edge.add(r * W + c + i); edge.add((r + side) * W + c + i);
+        edge.add((r + i) * W + c); edge.add((r + i) * W + c + side);
+      }}
+    }}
+    ctx.fillStyle = "#f6f1e6"; ctx.fillRect(0, 0, W * cell, H * cell);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {{
+      const tree = D.rows[r][c] === "#";
+      const at = r * W + c;
+      ctx.fillStyle = tree && lit.has(at) ? "#b3262e" : edge.has(at) ? "#ffffff" : tree ? "#1f5132" : "#c9d6c4";
+      ctx.fillRect(c * cell, r * cell, cell - gap, cell - gap);
+    }}
+    $("f-readout").innerHTML = `Side <b>${{side}}</b> (${{side + 1}}×${{side + 1}} patch): ` +
+      `<b>${{corners.length.toLocaleString()}}</b> square${{corners.length === 1 ? "" : "s"}}, ` +
+      `${{lit.size.toLocaleString()}} tree${{lit.size === 1 ? "" : "s"}} lit · size ${{k + 1}} of ${{sizes.length}}`;
+  }}
+  $("f-prev").onclick = () => show(k - 1);
+  $("f-next").onclick = () => show(k + 1);
+  $("f-slider").oninput = e => show(+e.target.value);
+  show(0);
+}})();
+</script>"""
+
+
+def day03_form(text: str = "") -> str:
+    return f"""<h2>Survey your own forest</h2>
+<p>Paste a map of trees (<code>#</code>) and ground (<code>.</code>) to count its squares and step through them by size.</p>
+<form method="post" action="/day/3">
+  <textarea name="puzzle_input" placeholder="#.#.#&#10;.....&#10;#.#.#">{escape(text)}</textarea>
+  <p><button type="submit">Survey the forest</button></p>
+</form>"""
+
+
+@router.get("/day/3", response_class=HTMLResponse)
+def day03_page():
+    try:
+        mine = "<h2>My forest</h2>" + day03_summary(day03.find_squares(day03.parse(aoc.get_day(3).input)))
+    except AocdError as e:
+        mine = f"<div class='bad'>Couldn't load my map: {escape(str(e))}</div>"
+    demo = day03.parse(DAY03_DEMO)
+    return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + mine
+                  + day03_viewer(demo, day03.find_squares(demo), "Squares by size: an example forest")
+                  + day03_form(), stars=1)
+
+
+@router.post("/day/3", response_class=HTMLResponse)
+def day03_submit(puzzle_input: str = Form(default="")):
+    try:
+        grid = validate_day03(puzzle_input)
+    except BadInput as e:
+        return layout(DAY03_TITLE, DAY03_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
+                      + day03_form(puzzle_input), status=400, stars=1)
+    squares = day03.find_squares(grid)
+    return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + "<h2>Your forest</h2>" + day03_summary(squares)
+                  + day03_viewer(grid, squares) + day03_form(puzzle_input), stars=1)
