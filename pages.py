@@ -1,7 +1,7 @@
 """HTML pages ("visualizations") for each day, served by main.py."""
 import re
 from html import escape
-from math import prod
+from math import isqrt, prod
 
 from aocd.exceptions import AocdError
 from fastapi import APIRouter, Form
@@ -513,31 +513,33 @@ four trees standing exactly at the corners of a grid-aligned square.</p>"""
 
 DAY03_CSS = """<style>
   .forest-wrap { overflow-x: auto; background: #f6f1e6; border-radius: 8px; padding: .6rem; text-align: center; }
-  .forest-wrap canvas { image-rendering: pixelated; }
   .size-readout { font-family: ui-monospace, Menlo, monospace; font-size: 1.05rem; margin: .6rem 0 .2rem; }
   .size-readout b { color: var(--cane); }
-  .legend { display: flex; gap: 1.2rem; font-size: .85rem; color: #555; margin: .3rem 0 .6rem; }
+  .legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; color: #555; margin: .3rem 0 .6rem; }
   .legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: -.1rem;
               margin-right: .3rem; }
+  .toggles { display: flex; gap: 1.4rem; flex-wrap: wrap; font-size: .95rem; margin: .4rem 0; }
   .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
   .controls input[type=range] { flex: 1; min-width: 12rem; }
   .controls button { padding: .35rem .8rem; }
 </style>"""
 
-# a demo map for the page before anyone pastes their own: the 5-square example from the puzzle
-DAY03_DEMO = day03.EXAMPLES[8][0]
+# a demo map for the page before anyone pastes their own: the 6-square rotated example from the puzzle
+DAY03_DEMO = day03.EXAMPLES_B[5][0]
+# both parts check every tree against every offset, so keep pasted maps around the size of the real one
+DAY03_MAX_SIDE = 200
 
 
 def validate_day03(text: str) -> list[str]:
-    """Strict: a rectangular map of '#' and '.' only. Raises BadInput."""
+    """Strict: a rectangular map of '#' and '.' only, at most DAY03_MAX_SIDE on a side. Raises BadInput."""
     if len(text) > MAX_CHARS:
         raise BadInput(f"input is {len(text):,} characters; the limit is {MAX_CHARS:,}.")
     grid = day03.parse(text)
     if not grid:
         raise BadInput("nothing was pasted.")
-    if len(grid) > MAX_LINES:
-        raise BadInput(f"input has {len(grid):,} lines; the limit is {MAX_LINES:,}.")
     width = len(grid[0])
+    if len(grid) > DAY03_MAX_SIDE or width > DAY03_MAX_SIDE:
+        raise BadInput(f"the map is {len(grid):,} × {width:,}; the limit is {DAY03_MAX_SIDE} × {DAY03_MAX_SIDE}.")
     for r, row in enumerate(grid, start=1):
         bad = next((c for c in row if c not in "#."), None)
         if bad is not None:
@@ -548,29 +550,46 @@ def validate_day03(text: str) -> list[str]:
     return grid
 
 
-def day03_summary(squares: dict[int, list[tuple[int, int]]]) -> str:
-    if not squares:
+def side_label(d2: int) -> str:
+    """Side length from its square: 25 -> '5', 5 -> '√5 ≈ 2.24'."""
+    root = isqrt(d2)
+    return str(root) if root * root == d2 else f"√{d2} ≈ {d2 ** .5:.2f}"
+
+
+def day03_summary(grid: list[str]) -> str:
+    aligned = day03.find_squares(grid)
+    rotated = day03.find_rotated_squares(grid)
+    total_a = sum(len(c) for c in aligned.values())
+    total_b = sum(len(c) for c in rotated.values())
+    sizes_b = len({down * down + right * right for down, right in rotated})
+    return f"""<table><thead><tr><th></th><th>Sizes</th><th>Squares</th></tr></thead>
+<tbody><tr><td>Part A: grid-aligned</td><td>{len(aligned):,}</td><td>{total_a:,}</td></tr>
+<tr><td>Part B: any rotation</td><td>{sizes_b:,}</td><td>{total_b:,}</td></tr></tbody></table>"""
+
+
+def day03_viewer(grid: list[str], heading: str = "Squares by size") -> str:
+    rotated = day03.find_rotated_squares(grid)
+    if not rotated:
         return "<p class='stat'>No squares at all. This forest looks natural.</p>"
-    body = "".join(f"<tr><td>{side}</td><td>{side + 1}×{side + 1}</td><td>{len(squares[side]):,}</td></tr>"
-                   for side in sorted(squares))
-    total = sum(len(corners) for corners in squares.values())
-    return f"""<table><thead><tr><th>Side</th><th>Patch</th><th>Squares</th></tr></thead>
-<tbody>{body}</tbody>
-<tfoot><tr><th colspan="2">Part A: squares</th><th>{total:,}</th></tr></tfoot></table>
-<p class="fine">Side is the distance between corner trees, so a side-1 square is a 2×2 patch.</p>"""
-
-
-def day03_viewer(grid: list[str], squares: dict[int, list[tuple[int, int]]],
-                 heading: str = "Squares by size") -> str:
-    if not squares:
-        return ""
-    data = json.dumps({"rows": grid, "squares": {side: corners for side, corners in sorted(squares.items())}})
+    # one entry per size (squared side length), each square as [row, col, down, right] of its top corner + edge
+    groups: dict[int, list[list[int]]] = {}
+    for (down, right), corners in rotated.items():
+        groups.setdefault(down * down + right * right, []).extend([r, c, down, right] for r, c in corners)
+    data = json.dumps({
+        "rows": grid,
+        "sizes": [{"d2": d2, "label": side_label(d2), "squares": groups[d2]} for d2 in sorted(groups)],
+    })
     return f"""<h2>{escape(heading)}</h2>
-<p>Pick a size. Every tree that is a corner of a square of that size lights up.</p>
+<p>Pick a size. Every tree that is a corner of a square of that size lights up, and its sides are drawn between
+the corners. Rotated squares come in sizes like √5, the diagonal of a 1 × 2 step.</p>
+<div class="toggles">
+  <label><input type="checkbox" id="f-rot" checked> Include rotated squares (Part B)</label>
+  <label><input type="checkbox" id="f-sides" checked> Draw sides</label>
+</div>
 <div class="size-readout" id="f-readout"></div>
 <div class="legend"><span><i style="background:#c9d6c4"></i>ground</span>
   <span><i style="background:#1f5132"></i>tree</span><span><i style="background:#b3262e"></i>corner of a square this size</span>
-  <span><i style="background:#fff;outline:1px solid #ccc"></i>side of a square</span></div>
+  <span><i style="background:#fff;outline:1px solid #999"></i>side of a square</span></div>
 <div class="forest-wrap" id="f-wrap"><canvas id="f-canvas"></canvas></div>
 <div class="controls">
   <button type="button" id="f-prev">◀</button>
@@ -582,7 +601,6 @@ def day03_viewer(grid: list[str], squares: dict[int, list[tuple[int, int]]],
   const D = {data};
   const $ = id => document.getElementById(id);
   const H = D.rows.length, W = D.rows[0].length;
-  const sizes = Object.keys(D.squares).map(Number).sort((a, b) => a - b);
   const canvas = $("f-canvas"), ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   const cell = Math.max(2, Math.min(28, Math.floor(($("f-wrap").clientWidth - 16) / W)));
@@ -590,41 +608,68 @@ def day03_viewer(grid: list[str], squares: dict[int, list[tuple[int, int]]],
   canvas.width = W * cell * dpr; canvas.height = H * cell * dpr;
   canvas.style.width = `${{W * cell}}px`; canvas.style.height = `${{H * cell}}px`;
   ctx.scale(dpr, dpr);
-  $("f-slider").max = sizes.length - 1;
 
-  let k = 0;
+  // the sizes on offer: everything, or only the grid-aligned squares (down == 0) for Part A
+  let sizes = [], k = 0;
+  function pickSizes() {{
+    const was = sizes[k] && sizes[k].d2;
+    sizes = $("f-rot").checked ? D.sizes : D.sizes
+      .map(s => ({{...s, squares: s.squares.filter(q => q[2] === 0)}})).filter(s => s.squares.length);
+    $("f-slider").max = sizes.length - 1;
+    const same = sizes.findIndex(s => s.d2 === was);
+    show(same >= 0 ? same : 0);
+  }}
+
+  const corners = ([r, c, dn, rt]) => [[r, c], [r + dn, c + rt], [r + dn + rt, c + rt - dn], [r + rt, c - dn]];
+  const centre = v => v * cell + (cell - gap) / 2;
+
   function show(next) {{
     k = Math.max(0, Math.min(sizes.length - 1, next)); $("f-slider").value = k;
-    const side = sizes[k], corners = D.squares[side], lit = new Set(), edge = new Set();
-    for (const [r, c] of corners) {{
-      for (const [dr, dc] of [[0, 0], [0, side], [side, 0], [side, side]]) lit.add((r + dr) * W + c + dc);
-      for (let i = 1; i < side; i++) {{
-        edge.add(r * W + c + i); edge.add((r + side) * W + c + i);
-        edge.add((r + i) * W + c); edge.add((r + i) * W + c + side);
-      }}
-    }}
+    const size = sizes[k] || {{ label: "–", squares: [] }}, lit = new Set();
+    for (const q of size.squares) for (const [r, c] of corners(q)) lit.add(r * W + c);
+    const cellAt = (r, c, colour) => {{ ctx.fillStyle = colour; ctx.fillRect(c * cell, r * cell, cell - gap, cell - gap); }};
+
     ctx.fillStyle = "#f6f1e6"; ctx.fillRect(0, 0, W * cell, H * cell);
-    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {{
-      const tree = D.rows[r][c] === "#";
-      const at = r * W + c;
-      ctx.fillStyle = tree && lit.has(at) ? "#b3262e" : edge.has(at) ? "#ffffff" : tree ? "#1f5132" : "#c9d6c4";
-      ctx.fillRect(c * cell, r * cell, cell - gap, cell - gap);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++)
+      cellAt(r, c, D.rows[r][c] === "#" ? "#1f5132" : "#c9d6c4");
+
+    if ($("f-sides").checked) {{
+      ctx.save();
+      ctx.strokeStyle = "#ffffff"; ctx.lineJoin = "round";
+      ctx.lineWidth = Math.max(1, cell / 5);
+      ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = Math.max(1, cell / 6);
+      ctx.beginPath();
+      for (const q of size.squares) {{
+        const pts = corners(q);
+        ctx.moveTo(centre(pts[0][1]), centre(pts[0][0]));
+        for (const [r, c] of pts.slice(1)) ctx.lineTo(centre(c), centre(r));
+        ctx.closePath();
+      }}
+      ctx.stroke();
+      ctx.restore();
     }}
-    $("f-readout").innerHTML = `Side <b>${{side}}</b> (${{side + 1}}×${{side + 1}} patch): ` +
-      `<b>${{corners.length.toLocaleString()}}</b> square${{corners.length === 1 ? "" : "s"}}, ` +
-      `${{lit.size.toLocaleString()}} tree${{lit.size === 1 ? "" : "s"}} lit · size ${{k + 1}} of ${{sizes.length}}`;
+    // corners last, so the red stays on top of the sides
+    for (const at of lit) cellAt(Math.floor(at / W), at % W, "#b3262e");
+
+    const n = size.squares.length;
+    if (!sizes.length) {{ $("f-readout").textContent = "No grid-aligned squares in this forest."; return; }}
+    $("f-readout").innerHTML = `Side <b>${{size.label}}</b>: <b>${{n.toLocaleString()}}</b> square${{n === 1 ? "" : "s"}}, ` +
+      `${{lit.size.toLocaleString()}} tree${{lit.size === 1 ? "" : "s"}} lit · size ${{k + 1}} of ${{sizes.length.toLocaleString()}}`;
   }}
   $("f-prev").onclick = () => show(k - 1);
   $("f-next").onclick = () => show(k + 1);
   $("f-slider").oninput = e => show(+e.target.value);
-  show(0);
+  $("f-sides").onchange = () => show(k);
+  $("f-rot").onchange = pickSizes;
+  pickSizes();
 }})();
 </script>"""
 
 
 def day03_form(text: str = "") -> str:
     return f"""<h2>Survey your own forest</h2>
-<p>Paste a map of trees (<code>#</code>) and ground (<code>.</code>) to count its squares and step through them by size.</p>
+<p>Paste a map of trees (<code>#</code>) and ground (<code>.</code>), up to {DAY03_MAX_SIDE} × {DAY03_MAX_SIDE},
+to count its squares and step through them by size.</p>
 <form method="post" action="/day/3">
   <textarea name="puzzle_input" placeholder="#.#.#&#10;.....&#10;#.#.#">{escape(text)}</textarea>
   <p><button type="submit">Survey the forest</button></p>
@@ -634,13 +679,12 @@ def day03_form(text: str = "") -> str:
 @router.get("/day/3", response_class=HTMLResponse)
 def day03_page():
     try:
-        mine = "<h2>My forest</h2>" + day03_summary(day03.find_squares(day03.parse(aoc.get_day(3).input)))
+        mine = "<h2>My forest</h2>" + day03_summary(day03.parse(aoc.get_day(3).input))
     except AocdError as e:
         mine = f"<div class='bad'>Couldn't load my map: {escape(str(e))}</div>"
     demo = day03.parse(DAY03_DEMO)
     return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + mine
-                  + day03_viewer(demo, day03.find_squares(demo), "Squares by size: an example forest")
-                  + day03_form(), stars=1)
+                  + day03_viewer(demo, "Squares by size: an example forest") + day03_form(), stars=2)
 
 
 @router.post("/day/3", response_class=HTMLResponse)
@@ -649,7 +693,6 @@ def day03_submit(puzzle_input: str = Form(default="")):
         grid = validate_day03(puzzle_input)
     except BadInput as e:
         return layout(DAY03_TITLE, DAY03_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
-                      + day03_form(puzzle_input), status=400, stars=1)
-    squares = day03.find_squares(grid)
-    return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + "<h2>Your forest</h2>" + day03_summary(squares)
-                  + day03_viewer(grid, squares) + day03_form(puzzle_input), stars=1)
+                      + day03_form(puzzle_input), status=400, stars=2)
+    return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + "<h2>Your forest</h2>" + day03_summary(grid)
+                  + day03_viewer(grid) + day03_form(puzzle_input), stars=2)
