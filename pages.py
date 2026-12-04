@@ -696,3 +696,292 @@ def day03_submit(puzzle_input: str = Form(default="")):
                       + day03_form(puzzle_input), status=400, stars=2)
     return layout(DAY03_TITLE, DAY03_CSS + DAY03_STORY + "<h2>Your forest</h2>" + day03_summary(grid)
                   + day03_viewer(grid) + day03_form(puzzle_input), stars=2)
+
+
+# ---------------- Day 4: Barcode Printer ----------------
+
+import day04
+
+DAY04_TITLE = "Day 4: Barcode Printer"
+DAY04_STORY = """<p class="lede">The crates' color barcodes are damaged, and some of their colors are illegible.
+Every barcode has to be reprinted, on a printer that charges per instruction rather than per color printed.
+Each instruction is one color, and the printer repeats the list of instructions until the barcode is long enough.
+Illegible colors can come out as anything, so the question is how short the list can be.</p>"""
+
+DAY04_CSS = """<style>
+  .wrap-box { overflow: auto; max-height: 30rem; background: #f6f1e6; border-radius: 8px; padding: .6rem;
+              text-align: center; }
+  .size-readout { font-family: ui-monospace, Menlo, monospace; font-size: 1.05rem; margin: .6rem 0 .2rem;
+                  overflow-wrap: anywhere; }
+  .size-readout b { color: var(--cane); } .size-readout .ok { color: var(--pine); }
+  .size-readout .ins { font-weight: bold; letter-spacing: .08em; }
+  .legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; color: #555; margin: .3rem 0 .6rem; }
+  .legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: -.1rem;
+              margin-right: .3rem; }
+  .chart { display: block; width: 100%; height: 90px; cursor: pointer; background: #f6f1e6; border-radius: 8px; }
+  .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+  .controls input[type=range] { flex: 1; min-width: 12rem; }
+  .controls button { padding: .35rem .8rem; }
+</style>"""
+
+# a demo barcode for the page before anyone pastes their own: the Part B example from the puzzle
+DAY04_DEMO = day04.EXAMPLE_B[0]
+# every size gets tried against the whole barcode, so keep pasted ones around the size of the real one
+DAY04_MAX_COLORS = 20_000
+DAY04_LETTERS = "roygbv"
+
+
+def validate_day04(text: str) -> list[str]:
+    """Strict: only r o y g b v (any case), '?' and line breaks. Returns the lines, lower case. Raises BadInput."""
+    if len(text) > MAX_CHARS:
+        raise BadInput(f"input is {len(text):,} characters; the limit is {MAX_CHARS:,}.")
+    rows = day04.parse(text.lower())
+    if not rows:
+        raise BadInput("nothing was pasted.")
+    for n, row in enumerate(rows, start=1):
+        bad = next((c for c in row if c not in DAY04_LETTERS + "?"), None)
+        if bad is not None:
+            raise BadInput(f"line {n} contains {bad!r}. Only the letters R, O, Y, G, B and V (upper or lower case) "
+                           "and '?' for an illegible color are allowed.")
+    colors = sum(len(row) for row in rows)
+    if colors > DAY04_MAX_COLORS:
+        raise BadInput(f"the barcode is {colors:,} colors long; the limit is {DAY04_MAX_COLORS:,}.")
+    return rows
+
+
+def day04_size(row: str) -> int:
+    """Shortest instruction list for one barcode: the same rule as day04.shortest, done with bit masks.
+
+    day04.shortest is quick on real puzzle input, but a hostile paste (20,000 legible colors that only fit at
+    full length) keeps it busy for over a minute. Here each color's positions are one big integer; folding it
+    every `size` bits gives the slots that color lands in, and two colors sharing a slot is a clash.
+    """
+    where = [int(row.translate({ord(c): "1" if c == letter else "0" for c in set(row)})[::-1], 2)
+             for letter in set(row) - {"?"}]
+    size = 1
+    while True:
+        mask, taken = (1 << size) - 1, 0
+        for positions in where:
+            slots = 0
+            while positions:
+                slots |= positions & mask
+                positions >>= size
+            if slots & taken:
+                break
+            taken |= slots
+        else:
+            return size
+        size += 1
+
+
+def day04_summary(rows: list[str]) -> str:
+    joined = "".join(rows)
+    legible = len(joined) - joined.count("?")
+    total_a = sum(day04_size(row) for row in rows)
+    size_b = day04_size(joined)
+    return f"""<p class='stat'><strong>{legible:,}</strong> of <strong>{len(joined):,}</strong> colors are still legible.</p>
+<table><thead><tr><th></th><th>Barcodes</th><th>Instructions</th></tr></thead>
+<tbody><tr><td>Part A: every line is its own barcode</td><td>{len(rows):,}</td><td>{total_a:,}</td></tr>
+<tr><td>Part B: the whole document is one barcode</td><td>1</td><td>{size_b:,}</td></tr></tbody></table>"""
+
+
+DAY04_JS = r"""
+(() => {
+  const D = __DATA__;
+  const $ = id => document.getElementById(id);
+  const S = D.barcode, N = S.length, BEST = D.best, MAXK = D.maxK;
+  const BIT = { r: 1, o: 2, y: 4, g: 8, b: 16, v: 32 };
+  const LETTER = { 1: "r", 2: "o", 4: "y", 8: "g", 16: "b", 32: "v" };
+  const CANE = "#b3262e", dpr = window.devicePixelRatio || 1;
+
+  // only the legible colors matter: where they are, and which color (as one bit each)
+  const pos = [], bit = [];
+  for (let i = 0; i < N; i++) if (BIT[S[i]]) { pos.push(i); bit.push(BIT[S[i]]); }
+
+  // slot s of a size-k list prints positions s, s+k, s+2k...; masks[s] collects the colors asked of it.
+  // More than one bit set means two different colors: that slot clashes.
+  const buffer = new Uint8Array(MAXK);
+  function masks(k) {
+    buffer.fill(0, 0, k);
+    for (let j = 0; j < pos.length; j++) buffer[pos[j] % k] |= bit[j];
+    return buffer;
+  }
+  const clashes = new Int32Array(MAXK + 1);
+  for (let k = 1; k <= MAXK; k++) {
+    const m = masks(k);
+    let count = 0;
+    for (let s = 0; s < k; s++) if (m[s] & (m[s] - 1)) count++;
+    clashes[k] = count;
+  }
+
+  // ---- chart: share of slots that clash, for every size ----
+  const chart = $("p-chart"), cctx = chart.getContext("2d");
+  const CW = chart.clientWidth, CH = chart.clientHeight, buckets = Math.min(MAXK, CW);
+  chart.width = CW * dpr; chart.height = CH * dpr; cctx.scale(dpr, dpr);
+  const bucketOf = size => Math.min(buckets - 1, Math.floor((size - 1) * buckets / MAXK));
+  const firstIn = b => Math.floor(b * MAXK / buckets) + 1;
+  const lastIn = b => Math.max(firstIn(b), Math.floor((b + 1) * MAXK / buckets));
+  function drawChart() {
+    cctx.clearRect(0, 0, CW, CH);
+    const bw = CW / buckets, pad = bw >= 4 ? 1 : 0, top = 6, base = CH - 10;
+    for (let b = 0; b < buckets; b++) {
+      let sum = 0, clean = false;
+      for (let size = firstIn(b); size <= lastIn(b); size++) {
+        sum += clashes[size] / size;
+        if (!clashes[size]) clean = true;
+      }
+      const share = sum / (lastIn(b) - firstIn(b) + 1), h = share * (base - top);
+      // a clean size leaves a gap in the bars, even when it shares its pixel with sizes that clash
+      if (clean) { cctx.fillStyle = "#1f5132"; cctx.fillRect(b * bw, base + 2, Math.max(3, bw - pad), 8); }
+      else { cctx.fillStyle = "rgba(179,38,46,.8)"; cctx.fillRect(b * bw, base - h, bw - pad, h); }
+    }
+    const at = bucketOf(k);
+    cctx.fillStyle = "#2b2b2b"; cctx.fillRect(at * bw + (bw - pad) / 2 - 1, 0, 2, base);
+  }
+  chart.onclick = e => {
+    const b = Math.max(0, Math.min(buckets - 1, Math.floor(e.offsetX * buckets / CW)));
+    // a click on a bucket with a clean size in it means that size
+    let size = firstIn(b);
+    for (let c = firstIn(b); c <= lastIn(b); c++) if (!clashes[c]) { size = c; break; }
+    stop(); show(size);
+  };
+
+  // ---- the barcode, wrapped at the chosen size ----
+  const canvas = $("p-canvas"), ctx = canvas.getContext("2d"), box = $("p-box");
+  let k = 1, timer = null;
+
+  function show(next) {
+    k = Math.max(1, Math.min(MAXK, next)); $("p-slider").value = k;
+    const m = masks(k), rows = Math.ceil(N / k);
+    // as big as fits the box, both ways; huge barcodes fall back to tiny cells and scrolling
+    const avail = box.clientWidth - 20;
+    const cell = Math.max(2, Math.min(28, Math.floor(Math.min(avail / k, 440 / (rows + 1.5)))));
+    const most = Math.floor(16000 / (cell * dpr));
+    const cols = Math.min(k, most), shown = Math.min(rows, most - 2);
+    const gap = cell >= 8 ? 1 : 0, sep = Math.max(4, Math.round(cell / 2)), top = cell + sep;
+    canvas.width = cols * cell * dpr; canvas.height = (top + shown * cell) * dpr;
+    canvas.style.width = `${cols * cell}px`; canvas.style.height = `${top + shown * cell}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = `bold ${Math.round(cell * .55)}px ui-monospace, Menlo, monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const label = (text, x, y, colour) => {
+      if (cell < 16) return;
+      ctx.fillStyle = colour; ctx.fillText(text, x + (cell - gap) / 2, y + (cell - gap) / 2 + 1);
+    };
+
+    // top row: what each slot has to print
+    for (let s = 0; s < cols; s++) {
+      const bad = m[s] & (m[s] - 1), x = s * cell;
+      ctx.fillStyle = bad ? CANE : m[s] ? D.hex[LETTER[m[s]]] : "#ffffff";
+      ctx.fillRect(x, 0, cell - gap, cell - gap);
+      if (!m[s] && cell >= 8) { ctx.strokeStyle = "#b9b0a0"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, .5, cell - gap - 1, cell - gap - 1); }
+      if (bad) label("✕", x, 0, "#fff");
+      else if (m[s]) label(LETTER[m[s]].toUpperCase(), x, 0, LETTER[m[s]] === "y" ? "#2b2b2b" : "#fff");
+    }
+    // below: the barcode, one chunk per row, so each column is one slot's workload
+    for (let r = 0; r < shown; r++) for (let c = 0; c < cols; c++) {
+      const i = r * k + c;
+      if (i >= N) break;
+      const ch = S[i], bad = m[c] & (m[c] - 1), x = c * cell, y = top + r * cell;
+      ctx.fillStyle = BIT[ch] ? D.hex[ch] : bad ? "#f1c9c9" : "#e6dfd2";
+      ctx.fillRect(x, y, cell - gap, cell - gap);
+      if (BIT[ch]) label(ch.toUpperCase(), x, y, ch === "y" ? "#2b2b2b" : "#fff");
+    }
+
+    const n = clashes[k];
+    let html = `Size <b>${k.toLocaleString()}</b>: `;
+    if (n) {
+      html += `<b>${n.toLocaleString()}</b> of ${k.toLocaleString()} slot${k === 1 ? "" : "s"} asked for two different colors`;
+    } else {
+      const ins = [];
+      for (let s = 0; s < Math.min(k, 80); s++) ins.push(m[s]
+        ? `<span style="color:${D.hex[LETTER[m[s]]]}">${LETTER[m[s]].toUpperCase()}</span>` : `<span style="color:#aaa">·</span>`);
+      html += `<span class="ok">no slot clashes${k === BEST ? ", and nothing shorter works" : `, but ${BEST.toLocaleString()} is shorter`}</span>` +
+        `<br>instructions: <span class="ins">${ins.join("")}${k > 80 ? "…" : ""}</span>`;
+    }
+    if (cols < k || shown < rows) html += `<br><span class="fine">drawing the first ${cols.toLocaleString()} slots and ${shown.toLocaleString()} rows</span>`;
+    $("p-readout").innerHTML = html;
+    drawChart();
+  }
+
+  function stop() { clearInterval(timer); timer = null; $("p-play").textContent = "▶ Play"; }
+  $("p-prev").onclick = () => { stop(); show(k - 1); };
+  $("p-next").onclick = () => { stop(); show(k + 1); };
+  $("p-best").onclick = () => { stop(); show(BEST); };
+  $("p-slider").oninput = e => { stop(); show(+e.target.value); };
+  $("p-play").onclick = () => {
+    if (timer) return stop();
+    if (k >= BEST) show(1);
+    const stride = Math.max(1, Math.ceil(BEST / 150)), steps = Math.ceil((BEST - k) / stride);
+    $("p-play").textContent = "⏸ Pause";
+    timer = setInterval(() => { show(Math.min(BEST, k + stride)); if (k >= BEST) stop(); },
+                        Math.max(30, Math.min(350, 4000 / Math.max(1, steps))));
+  };
+  show(1);
+})();
+"""
+
+
+def day04_viewer(rows: list[str], heading: str = "Wrap the barcode") -> str:
+    barcode = "".join(rows)
+    best = day04_size(barcode)
+    # go far enough past the answer to show that its multiples work too
+    max_k = min(len(barcode), max(2 * best, best + 8))
+    data = json.dumps({"barcode": barcode, "best": best, "maxK": max_k,
+                       "hex": {c.lower(): h for c, h in COLOR_HEX.items()}})
+    swatches = "".join(f"<i style='background:{h};margin-right:1px'></i>" for h in COLOR_HEX.values())
+    return f"""<h2>{escape(heading)}</h2>
+<p>Pick a size for the list of instructions. The barcode is wrapped into rows that many colors wide, so each column
+holds everything one instruction slot has to print. A slot can only print one color: if its column holds two
+different colors, that size is out. The shortest size where every column agrees is the answer, and nobody ever
+had to guess the instructions.</p>
+<div class="size-readout" id="p-readout"></div>
+<div class="legend"><span>{swatches} legible color</span>
+  <span><i style="background:#e6dfd2"></i>illegible</span>
+  <span><i style="background:#b3262e"></i>slot asked for two colors</span>
+  <span><i style="background:#fff;outline:1px solid #b9b0a0"></i>free slot (any color)</span></div>
+<div class="wrap-box" id="p-box"><canvas id="p-canvas"></canvas></div>
+<div class="controls">
+  <button type="button" id="p-prev">◀</button>
+  <input type="range" id="p-slider" min="1" max="{max_k}" value="1">
+  <button type="button" id="p-next">▶</button>
+  <button type="button" id="p-play">▶ Play</button>
+  <button type="button" id="p-best">Shortest</button>
+</div>
+<h3>Every size at once</h3>
+<p class="fine">Share of slots that clash at each size from 1 to {max_k:,}. Green marks a size where nothing
+clashes. Click to jump there.</p>
+<canvas class="chart" id="p-chart"></canvas>
+<script>{DAY04_JS.replace("__DATA__", data)}</script>"""
+
+
+def day04_form(text: str = "") -> str:
+    return f"""<h2>Reprint your own barcode</h2>
+<p>Paste a document of damaged barcodes (<code>r o y g b v</code>, with <code>?</code> for an illegible color),
+up to {DAY04_MAX_COLORS:,} colors, to count the instructions and wrap it at any size.</p>
+<form method="post" action="/day/4">
+  <textarea name="puzzle_input" placeholder="rro??&#10;?g&#10;?g???">{escape(text)}</textarea>
+  <p><button type="submit">Warm up the printer</button></p>
+</form>"""
+
+
+@router.get("/day/4", response_class=HTMLResponse)
+def day04_page():
+    try:
+        mine = "<h2>My barcodes</h2>" + day04_summary(day04.parse(aoc.get_day(4).input))
+    except AocdError as e:
+        mine = f"<div class='bad'>Couldn't load my barcodes: {escape(str(e))}</div>"
+    demo = day04.parse(DAY04_DEMO)
+    return layout(DAY04_TITLE, DAY04_CSS + DAY04_STORY + mine
+                  + day04_viewer(demo, "Wrap the barcode: the example from the puzzle") + day04_form(), stars=1)
+
+
+@router.post("/day/4", response_class=HTMLResponse)
+def day04_submit(puzzle_input: str = Form(default="")):
+    try:
+        rows = validate_day04(puzzle_input)
+    except BadInput as e:
+        return layout(DAY04_TITLE, DAY04_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
+                      + day04_form(puzzle_input), status=400, stars=1)
+    return layout(DAY04_TITLE, DAY04_CSS + DAY04_STORY + "<h2>Your barcode</h2>" + day04_summary(rows)
+                  + day04_viewer(rows) + day04_form(puzzle_input), stars=1)
