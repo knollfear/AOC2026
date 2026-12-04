@@ -66,7 +66,7 @@ async def owner_only(request: Request, call_next):
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    return pages.layout(f"Advent of Code {aoc.YEAR}: Solutions", '<h2>The train</h2><ul><li><a href="/day/1">Day 1: Dusty Shed</a> <span class="stars">★★</span></li><li><a href="/day/2">Day 2: Fulminating Farmland</a> <span class="stars">★★</span></li><li><a href="/day/3">Day 3: Foggy Forest</a> <span class="stars">★★</span></li><li><a href="/day/4">Day 4: Barcode Printer</a> <span class="stars">★</span></li></ul>')
+    return pages.layout(f"Advent of Code {aoc.YEAR}: Solutions", '<h2>The train</h2><ul><li><a href="/day/1">Day 1: Dusty Shed</a> <span class="stars">★★</span></li><li><a href="/day/2">Day 2: Fulminating Farmland</a> <span class="stars">★★</span></li><li><a href="/day/3">Day 3: Foggy Forest</a> <span class="stars">★★</span></li><li><a href="/day/4">Day 4: Barcode Printer</a> <span class="stars">★★</span></li></ul>')
 
 
 # Plain `def` (not async) so FastAPI runs the blocking aocd download in a thread.

@@ -973,7 +973,7 @@ def day04_page():
         mine = f"<div class='bad'>Couldn't load my barcodes: {escape(str(e))}</div>"
     demo = day04.parse(DAY04_DEMO)
     return layout(DAY04_TITLE, DAY04_CSS + DAY04_STORY + mine
-                  + day04_viewer(demo, "Wrap the barcode: the example from the puzzle") + day04_form(), stars=1)
+                  + day04_viewer(demo, "Wrap the barcode: the example from the puzzle") + day04_form(), stars=2)
 
 
 @router.post("/day/4", response_class=HTMLResponse)
@@ -982,6 +982,6 @@ def day04_submit(puzzle_input: str = Form(default="")):
         rows = validate_day04(puzzle_input)
     except BadInput as e:
         return layout(DAY04_TITLE, DAY04_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
-                      + day04_form(puzzle_input), status=400, stars=1)
+                      + day04_form(puzzle_input), status=400, stars=2)
     return layout(DAY04_TITLE, DAY04_CSS + DAY04_STORY + "<h2>Your barcode</h2>" + day04_summary(rows)
-                  + day04_viewer(rows) + day04_form(puzzle_input), stars=1)
+                  + day04_viewer(rows) + day04_form(puzzle_input), stars=2)
