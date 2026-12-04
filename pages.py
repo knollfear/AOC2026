@@ -698,11 +698,11 @@ def day03_submit(puzzle_input: str = Form(default="")):
                   + day03_viewer(grid) + day03_form(puzzle_input), stars=2)
 
 
-# ---------------- Day 4: Barcode Printer ----------------
+# ---------------- Day 4: Perilous Pier ----------------
 
 import day04
 
-DAY04_TITLE = "Day 4: Barcode Printer"
+DAY04_TITLE = "Day 4: Perilous Pier"
 DAY04_STORY = """<p class="lede">The crates' color barcodes are damaged, and some of their colors are illegible.
 Every barcode has to be reprinted, on a printer that charges per instruction rather than per color printed.
 Each instruction is one color, and the printer repeats the list of instructions until the barcode is long enough.
