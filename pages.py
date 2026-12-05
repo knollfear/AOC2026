@@ -703,10 +703,12 @@ def day03_submit(puzzle_input: str = Form(default="")):
 import day04
 
 DAY04_TITLE = "Day 4: Perilous Pier"
-DAY04_STORY = """<p class="lede">The crates' color barcodes are damaged, and some of their colors are illegible.
-Every barcode has to be reprinted, on a printer that charges per instruction rather than per color printed.
-Each instruction is one color, and the printer repeats the list of instructions until the barcode is long enough.
-Illegible colors can come out as anything, so the question is how short the list can be.</p>"""
+DAY04_STORY = """<p class="lede">The train, a little longer after every stop, pulls up beside the shipping containers
+of a top secret North Pole port, where the Elves are after a shipment of parabolas. The weather has left the
+containers in disarray and their color barcodes too damaged to read in places. Every barcode has to be reprinted,
+on a printer that charges per instruction rather than per color printed: each instruction is one color, and the
+printer repeats the list until the barcode is long enough. Illegible colors can come out as anything, so the
+question is how short the list can be.</p>"""
 
 DAY04_CSS = """<style>
   .wrap-box { overflow: auto; max-height: 30rem; background: #f6f1e6; border-radius: 8px; padding: .6rem;
@@ -985,3 +987,278 @@ def day04_submit(puzzle_input: str = Form(default="")):
                       + day04_form(puzzle_input), status=400, stars=2)
     return layout(DAY04_TITLE, DAY04_CSS + DAY04_STORY + "<h2>Your barcode</h2>" + day04_summary(rows)
                   + day04_viewer(rows) + day04_form(puzzle_input), stars=2)
+
+
+# ---------------- Day 5: Rhythmic Factory ----------------
+
+import day05
+
+DAY05_TITLE = "Day 5: Rhythmic Factory"
+DAY05_STORY = """<p class="lede">Out of the mountain pass, the train pulls in at a huge manufacturing facility to take on
+tanks of magic smoke. In one room a group of Elves can't work out how to enter a cook time for their lunch, because
+this is a fancy microwave: the screen starts at 0, and instead of digits its buttons append numbers, multiply, divide,
+swap digits, switch to octal or backspace. The Elves want to know every number they can get it to show.</p>"""
+
+DAY05_CSS = """<style>
+  .mw { display: grid; grid-template-columns: 1fr 15rem; gap: .9rem; max-width: 44rem; margin: 1rem auto;
+        padding: 1rem; border-radius: 16px; background: linear-gradient(#50565d, #2f3338);
+        box-shadow: inset 0 0 0 3px #1d2023, 0 6px 16px rgba(0,0,0,.3); }
+  .mw-door { min-height: 15rem; display: grid; place-items: center; border-radius: 10px; border: 3px solid #5d646c;
+             background: #16181b radial-gradient(#30353b 1px, transparent 1.6px) 0 0 / 8px 8px;
+             transition: box-shadow .25s; }
+  .mw.on .mw-door { box-shadow: inset 0 0 70px rgba(232,185,35,.6); }
+  .mw-food { font-size: 4.5rem; transition: transform .45s; }
+  .mw-panel { display: flex; flex-direction: column; gap: .6rem; }
+  .mw-screen { background: #0b120c; color: #7cfc9a; font-family: ui-monospace, Menlo, monospace; font-size: 2.4rem;
+               text-align: right; padding: .25rem .7rem; border-radius: 8px; letter-spacing: .12em;
+               box-shadow: inset 0 0 8px #000; text-shadow: 0 0 8px rgba(124,252,154,.7); }
+  .mw-screen.nope { color: #ff8a80; text-shadow: 0 0 8px rgba(255,138,128,.8); animation: mw-shake .3s; }
+  @keyframes mw-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  .mw-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+  .mw-keys button, .mw-clear { background: #e9e4d8; color: #2b2b2b; font-family: ui-monospace, Menlo, monospace;
+               font-size: .95rem; padding: .55rem .2rem; border-radius: 6px; box-shadow: 0 2px 0 #8d887c; }
+  .mw-keys button:hover { background: #fff; }
+  .mw-keys button:active, .mw-clear:active { transform: translateY(2px); box-shadow: none; }
+  button.mw-clear { background: var(--cane); color: #fff; margin-top: auto; }
+  @media (max-width: 36rem) { .mw { grid-template-columns: 1fr; } .mw-door { min-height: 9rem; } }
+  .mw-note { font-family: ui-monospace, Menlo, monospace; font-size: 1rem; min-height: 3.2em; overflow-wrap: anywhere; }
+  .mw-note b { color: var(--cane); } .mw-note .ok { color: var(--pine); }
+  .tally { font-family: ui-monospace, Menlo, monospace; font-size: 1.05rem; margin: .6rem 0 .2rem; }
+  .tally b { color: var(--cane); }
+  .legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; color: #555; margin: .3rem 0 .6rem; }
+  .legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: -.1rem;
+              margin-right: .3rem; }
+  .map-box { background: #f6f1e6; border-radius: 8px; padding: .6rem; text-align: center; }
+  .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+  .controls button { padding: .35rem .8rem; }
+</style>"""
+
+DAY05_DEMO = day05.EXAMPLE[0]
+# Part A tries every sequence of three presses, so keep the button count sensible
+DAY05_MAX_BUTTONS = 20
+DAY05_BUTTON = re.compile(r"\d{1,4}|\*\d{1,4}|/\d{1,4}|\d{1,4}->\d{1,4}|oct|bksp")
+
+
+def validate_day05(text: str) -> list[str]:
+    """Strict: a row of [buttons] in the six kinds the puzzle describes, nothing else. Raises BadInput."""
+    if len(text) > MAX_CHARS:
+        raise BadInput(f"input is {len(text):,} characters; the limit is {MAX_CHARS:,}.")
+    if not text.strip():
+        raise BadInput("nothing was pasted.")
+    leftover = re.sub(r"\[[^\[\]]*]", "", text).strip()
+    if leftover:
+        shown = leftover if len(leftover) <= 40 else leftover[:40] + "…"
+        raise BadInput(f"found {shown!r} outside a button. Every button goes in square brackets, like [9] [*9] [oct].")
+    buttons = [b.strip().lower() for b in day05.parse(text)]
+    if len(buttons) > DAY05_MAX_BUTTONS:
+        raise BadInput(f"that is {len(buttons)} buttons; the limit is {DAY05_MAX_BUTTONS}.")
+    for button in buttons:
+        if not DAY05_BUTTON.fullmatch(button):
+            raise BadInput(f"[{button}] isn't a button this microwave knows. The kinds are [A], [*A], [/A], [A->B], "
+                           "[oct] and [bksp], where A and B are whole numbers of up to four digits.")
+        if button.startswith("/") and int(button[1:]) == 0:
+            raise BadInput(f"[{button}] would divide by zero.")
+    return buttons
+
+
+def day05_summary(buttons: list[str]) -> str:
+    three = set(day05.reachable(buttons, 3))
+    every = day05.every_number(buttons)
+    return f"""<p class='stat'><strong>{len(buttons)}</strong> buttons.</p>
+<table><thead><tr><th></th><th>Numbers</th><th>Sum</th></tr></thead>
+<tbody><tr><td>Part A: at most three presses</td><td>{len(three):,}</td><td>{sum(three):,}</td></tr>
+<tr><td>Part B: any number of presses, four-digit screen</td><td>{len(every):,}</td><td>{sum(every):,}</td></tr></tbody></table>"""
+
+
+DAY05_JS = r"""
+(() => {
+  const D = __DATA__;
+  const $ = id => document.getElementById(id), LIMIT = 9999, fmt = n => n.toLocaleString();
+
+  // the same six buttons as day05.press
+  function press(v, b) {
+    if (b === "oct") return parseInt(v.toString(8), 10);
+    if (b === "bksp") return Math.floor(v / 10);
+    if (b[0] === "*") return v * +b.slice(1);
+    if (b[0] === "/") return Math.floor(v / +b.slice(1));
+    if (b.includes("->")) { const [from, to] = b.split("->"); return parseInt(String(v).split(from).join(to), 10); }
+    return parseInt(String(v) + b, 10);
+  }
+
+  // every number the four-digit screen can show, in the order a row-by-row search finds them
+  // (fewest[n] is the fewest presses that get to n, so the order runs from few presses to many)
+  const reach = new Uint8Array(LIMIT + 1), fewest = new Uint16Array(LIMIT + 1), order = [0];
+  reach[0] = 1;
+  for (let i = 0; i < order.length; i++) for (const b of D.buttons) {
+    const after = press(order[i], b);
+    if (after <= LIMIT && !reach[after]) { reach[after] = 1; fewest[after] = fewest[order[i]] + 1; order.push(after); }
+  }
+  // within[d] = how many numbers are at most d presses from 0; they are the first within[d] of the order
+  const within = [0, 1, 2, 3].map(d => order.filter(n => fewest[n] <= d).length);
+
+  const seen = new Uint8Array(LIMIT + 1);
+  let value = 0, count = 1, presses = [], turns = 0, timer = null, filled = 0;
+  seen[0] = 1;
+
+  // ---- the map: one cell per number, 100 to a row ----
+  const canvas = $("m-map"), ctx = canvas.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  const cell = Math.max(2, Math.min(6, Math.floor(($("m-box").clientWidth - 20) / 100))), gap = cell >= 4 ? 1 : 0;
+  canvas.width = canvas.height = 100 * cell * dpr;
+  canvas.style.width = canvas.style.height = `${100 * cell}px`;
+  ctx.scale(dpr, dpr);
+  function drawMap() {
+    ctx.fillStyle = "#f6f1e6"; ctx.fillRect(0, 0, 100 * cell, 100 * cell);
+    for (let n = 0; n <= LIMIT; n++) {
+      ctx.fillStyle = n === value ? "#b3262e" : seen[n] ? "#1f5132" : reach[n] ? "#b9cdb2" : "#e9e2d3";
+      ctx.fillRect((n % 100) * cell, Math.floor(n / 100) * cell, cell - gap, cell - gap);
+    }
+    // ring the current number so it can be found on a busy map
+    ctx.strokeStyle = "#b3262e"; ctx.lineWidth = 2;
+    ctx.strokeRect((value % 100) * cell - 3, Math.floor(value / 100) * cell - 3, cell - gap + 6, cell - gap + 6);
+  }
+  canvas.onmousemove = e => {
+    const n = Math.floor(e.offsetY / cell) * 100 + Math.floor(e.offsetX / cell);
+    if (n < 0 || n > LIMIT) return;
+    $("m-hover").textContent = `${fmt(n)}: ` + (n === value ? "on the screen now" : seen[n] ? "found"
+      : reach[n] ? "can be reached, not found yet" : "can't be reached with these buttons");
+  };
+  canvas.onmouseleave = () => { $("m-hover").textContent = "Hover over the map to check a number."; };
+
+  function tally() {
+    $("m-tally").innerHTML = `Found <b>${fmt(count)}</b> of the <b>${fmt(order.length)}</b> numbers this microwave can show.`;
+    const shown = presses.slice(-24).map(b => `[${b}]`).join("");
+    $("m-seq").textContent = presses.length
+      ? `${fmt(presses.length)} press${presses.length === 1 ? "" : "es"}: ${presses.length > 24 ? "…" : ""}${shown}` : "No presses yet.";
+    drawMap();
+  }
+  function note(html) { $("m-note").innerHTML = html; }
+
+  function push(b) {
+    const before = value, after = press(value, b), screen = $("m-screen");
+    presses.push(b);
+    if (after > LIMIT) {
+      screen.classList.remove("nope"); void screen.offsetWidth; screen.classList.add("nope");
+      note(`[${b}] would show <b>${fmt(after)}</b>, which is more than four digits, so nothing happens.`);
+    } else {
+      value = after; screen.classList.remove("nope"); screen.textContent = value;
+      const fresh = !seen[value];
+      if (fresh) { seen[value] = 1; count++; }
+      note(`[${b}]: ${fmt(before)} → <b>${fmt(value)}</b>` + (fresh ? ` <span class="ok">· a new number</span>`
+        : before === value ? " · no change" : " · been here before"));
+    }
+    $("m-food").style.transform = `rotate(${++turns * 40}deg)`;
+    $("m-mw").classList.add("on"); setTimeout(() => $("m-mw").classList.remove("on"), 350);
+    tally();
+  }
+
+  for (const b of D.buttons) {
+    const key = document.createElement("button");
+    key.type = "button"; key.textContent = b; key.onclick = () => push(b);
+    $("m-keys").appendChild(key);
+  }
+  $("m-clear").onclick = () => {
+    value = 0; presses = []; $("m-screen").classList.remove("nope"); $("m-screen").textContent = 0;
+    note("Cleared. The numbers you have found stay on the map."); tally();
+  };
+
+  // ---- let the page do the pressing: one row per number, in the order they were found ----
+  function stop() { clearInterval(timer); timer = null; $("m-auto").textContent = "▶ Find them all"; }
+  $("m-auto").onclick = () => {
+    if (timer) return stop();
+    if (count >= order.length) return;
+    $("m-auto").textContent = "⏸ Pause";
+    const stride = Math.max(1, Math.ceil(order.length / 240));
+    timer = setInterval(() => {
+      for (let k = 0; k < stride && filled < order.length; k++, filled++)
+        if (!seen[order[filled]]) { seen[order[filled]] = 1; count++; }
+      note(`Pressing every button on every number found so far: ${fmt(filled)} of ${fmt(order.length)} done.`);
+      tally();
+      if (filled >= order.length) { stop(); note(`Nothing new turns up any more: all <b>${fmt(order.length)}</b> numbers found.`); }
+    }, 30);
+  };
+  // Part A's question on this screen: wipe everything, then light up 0, 1, 2 and 3 presses from 0 in turn
+  $("m-three").onclick = () => {
+    stop(); value = 0; presses = []; $("m-screen").classList.remove("nope"); $("m-screen").textContent = 0;
+    seen.fill(0); count = 0; filled = 0;
+    let d = 0;
+    const step = () => {
+      for (; filled < within[d]; filled++) { seen[order[filled]] = 1; count++; }
+      note(d === 0 ? "No presses yet: just the 0 the screen starts on."
+        : `Within ${d} press${d === 1 ? "" : "es"} of 0: <b>${fmt(count)}</b> number${count === 1 ? "" : "s"}.`);
+      tally();
+      if (++d > 3) stop();
+    };
+    step(); timer = setInterval(step, 700);
+  };
+  $("m-forget").onclick = () => {
+    stop(); seen.fill(0); seen[value] = 1; count = 1; filled = 0;
+    note("Map wiped. Only the number on the screen is marked."); tally();
+  };
+
+  note("Press a button to start cooking."); canvas.onmouseleave(); tally();
+})();
+"""
+
+
+def day05_microwave(buttons: list[str], heading: str = "The microwave") -> str:
+    data = json.dumps({"buttons": buttons})
+    return f"""<h2>{escape(heading)}</h2>
+<p>Press away. The screen holds four digits, so a press that would need a fifth does nothing, as in Part B.</p>
+<div class="mw" id="m-mw">
+  <div class="mw-door"><div class="mw-food" id="m-food">🍲</div></div>
+  <div class="mw-panel">
+    <div class="mw-screen" id="m-screen">0</div>
+    <div class="mw-keys" id="m-keys"></div>
+    <button type="button" class="mw-clear" id="m-clear">CLEAR</button>
+  </div>
+</div>
+<div class="mw-note"><span id="m-note"></span><br><span class="fine" id="m-seq"></span></div>
+<h3>Every number it can show</h3>
+<p>One cell per number, 0 at the top left and 9,999 at the bottom right, 100 to a row. How you reached a number
+never matters, only that you got there, so finding them all means pressing every button once on each number found.</p>
+<div class="tally" id="m-tally"></div>
+<div class="legend"><span><i style="background:#b3262e"></i>on the screen</span>
+  <span><i style="background:#1f5132"></i>found</span>
+  <span><i style="background:#b9cdb2"></i>reachable, not found yet</span>
+  <span><i style="background:#e9e2d3"></i>can't be reached</span></div>
+<div class="map-box" id="m-box"><canvas id="m-map"></canvas></div>
+<p class="fine" id="m-hover"></p>
+<div class="controls">
+  <button type="button" id="m-three">▶ Three presses</button>
+  <button type="button" id="m-auto">▶ Find them all</button>
+  <button type="button" id="m-forget">Wipe the map</button>
+</div>
+<script>{DAY05_JS.replace("__DATA__", data)}</script>"""
+
+
+def day05_form(text: str = "") -> str:
+    return f"""<h2>Wire up your own microwave</h2>
+<p>List the buttons in square brackets, up to {DAY05_MAX_BUTTONS} of them: <code>[A]</code> appends,
+<code>[*A]</code> multiplies, <code>[/A]</code> divides and rounds down, <code>[A->B]</code> swaps digits,
+<code>[oct]</code> switches to octal and <code>[bksp]</code> removes the last digit.</p>
+<form method="post" action="/day/5">
+  <textarea name="puzzle_input" style="height:5rem" placeholder="[9] [*9] [/2] [1->9] [oct] [bksp]">{escape(text)}</textarea>
+  <p><button type="submit">Plug it in</button></p>
+</form>"""
+
+
+@router.get("/day/5", response_class=HTMLResponse)
+def day05_page():
+    try:
+        mine = "<h2>My microwave</h2>" + day05_summary(day05.parse(aoc.get_day(5).input))
+    except AocdError as e:
+        mine = f"<div class='bad'>Couldn't load my buttons: {escape(str(e))}</div>"
+    demo = day05.parse(DAY05_DEMO)
+    return layout(DAY05_TITLE, DAY05_CSS + DAY05_STORY + mine
+                  + day05_microwave(demo, "The microwave from the puzzle's example") + day05_form(), stars=2)
+
+
+@router.post("/day/5", response_class=HTMLResponse)
+def day05_submit(puzzle_input: str = Form(default="")):
+    try:
+        buttons = validate_day05(puzzle_input)
+    except BadInput as e:
+        return layout(DAY05_TITLE, DAY05_CSS + f"<div class='bad'><strong>Bad Input:</strong> {escape(str(e))}</div>"
+                      + day05_form(puzzle_input), status=400, stars=2)
+    return layout(DAY05_TITLE, DAY05_CSS + DAY05_STORY + "<h2>Your microwave</h2>" + day05_summary(buttons)
+                  + day05_microwave(buttons) + day05_form(puzzle_input), stars=2)
